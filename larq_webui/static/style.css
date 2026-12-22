@@ -66,6 +66,8 @@ dialog { margin: auto; border: 0; border-radius: 26px; padding: 24px; width: min
 @media (max-width: 760px) {
   body { padding: 16px 16px 112px; } .cols { grid-template-columns: minmax(0, 1fr); } .modes, .four { grid-template-columns: 1fr 1fr; }
   nav { position: fixed; bottom: 16px; left: 16px; right: 16px; width: auto; margin: 0; z-index: 4; justify-content: space-between; border: 1px solid var(--line); } nav a { flex: 1; flex-direction: column; gap: 2px; padding: 8px 4px; font-size: 13px; }
+  #page-bottle > header { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 8px; } #page-bottle > header > :is(h1, p) { grid-column: 1 / -1; } #status { margin-top: -10px; }
+  .tiles .mid { font-size: 18px; }
   header.days h1 { min-width: 0; font-size: 19px; } #week svg { width: 42px; height: 40px; } #bottle { height: 210px; margin-left: 0; } .hero { gap: 16px; } #log time { width: 96px; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
