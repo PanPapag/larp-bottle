@@ -14,6 +14,7 @@ from .store import Store
 
 log = logging.getLogger("larq")
 ROOT = Path(__file__).parent
+UV_EXPIRES = 30  # seconds after which an undelivered UV request is dropped
 MEASURE_TRIES = 5  # syncs to keep trying a requested measurement for
 PAGE = 5  # log entries per request; replies must fit in one ~180 byte message
 
@@ -38,6 +39,7 @@ class Monitor:
         self.live: dict | None = None
         self.measure = 0  # tries left for a requested measurement
         self.sensor_busy = False
+        self.uv: dict | None = None  # the UV cycle asked for from the page
 
     def choose(self, bottle: str | None):
         self.store.choose(bottle)
@@ -48,10 +50,74 @@ class Monitor:
         self.measure = MEASURE_TRIES
         self.wake.set()
 
+    def request_uv(self, mode: str) -> bool:
+        """Queue a UV cycle, or stop the one in progress. False if one is already active."""
+        if self.uv and self.uv["phase"] in ("waiting", "running"):
+            if mode != "stop":
+                return False
+            self.uv["stop"] = True
+            return True
+        self.uv = {"mode": mode, "phase": "waiting", "asked": time.time(), "started": None,
+                   "message": None, "stop": False}
+        self.wake.set()
+        return True
+
+    async def purify(self, target: str, job: dict):
+        """Deliver one UV request and follow it until the bottle says it is over.
+
+        A start is sent at most once and never retried: by then the cap may be off.
+        """
+        def end(phase, message):
+            job.update(phase=phase, message=message)
+
+        try:
+            found = await Bottle.scan(target, 12)
+            if target not in found:
+                return end("failed", "Bottle not found. Tap it to wake it, then try again.")
+            async with Bottle(found[target][0], target) as b:
+                if job["mode"] == "stop":
+                    await b.get("CapUvActivate", p.uv_activate("stop"))
+                    return end("ended", "Stop sent.")
+                if job["stop"] or target != self.bottle_id:
+                    return end("ended", "Cancelled before it started.")
+                if time.time() - job["asked"] > UV_EXPIRES:
+                    return end("failed", "The bottle was busy for too long, so nothing was started. Try again.")
+                try:
+                    await b.get("CapUvActivate", p.uv_activate(job["mode"]))
+                except p.ProtocolError:
+                    return end("failed", "The bottle refused. Check that the cap is closed and the battery isn’t low.")
+                job.update(phase="running", started=time.time())
+                seen, quiet = False, 0
+                while quiet < 3:  # the light ring can briefly show something else
+                    if job["stop"]:
+                        await b.get("CapUvActivate", p.uv_activate("stop"))
+                        return end("ended", f"Stopped after {time.time() - job['started']:.0f} s.")
+                    state = p.parse_ui_state(await b.get("CapUiState"))
+                    if state in ("uv_interlock", "fault"):
+                        return end("failed", "The bottle blocked the UV light. Close the cap and try again."
+                                   if state == "uv_interlock" else "The bottle reported a fault.")
+                    active = state in ("uv_maintenance", "uv_normal", "uv_adventure")
+                    seen, quiet = seen or active, 0 if active else quiet + 1
+                    await asyncio.sleep(1)
+                if not seen:
+                    return end("failed", "The bottle accepted the request but never reported a UV cycle.")
+                end("ended", f"Finished after about {time.time() - job['started'] - quiet:.0f} s.")
+        except Exception as e:
+            log.warning("uv failed: %s", str(e) or type(e).__name__)
+            end("failed", "Lost the connection. The cycle may still be running on the bottle."
+                if job["phase"] == "running" else "Couldn’t confirm with the bottle. Check its light before trying again.")
+
     async def run(self):
         while True:
             self.wake.clear()
             target = self.bottle_id
+            if target and self.uv and self.uv["phase"] == "waiting":
+                job = self.uv
+                try:
+                    await asyncio.wait_for(self.purify(target, job), 330)
+                except TimeoutError:
+                    job.update(phase="failed", message="Gave up waiting for the cycle to end.")
+                log.info("uv %s: %s", job["mode"], job["message"])
             try:
                 await asyncio.wait_for(self.sync(target), 90)
             except Exception as e:
@@ -151,7 +217,7 @@ class Monitor:
         return {
             "now": now, "status": self.status, "error": self.error, "synced_at": self.synced_at,
             "found": [{"name": n, "signal": r} for n, (r, _) in sorted(self.found.items(), key=lambda x: -x[1][0])],
-            "measuring": bool(self.measure), "sensor_busy": self.sensor_busy, "bottle": self.bottle_id, "size": size, "info": self.info,
+            "measuring": bool(self.measure), "sensor_busy": self.sensor_busy, "purifier": self.uv, "bottle": self.bottle_id, "size": size, "info": self.info,
             "level": level, "history": history, "daily": hydration.daily(evts, now),
             "events": evts[-60:], "uv": uv,
         }
@@ -181,6 +247,17 @@ def make_app(monitor: Monitor, port: int) -> web.Application:
         monitor.request_measure()
         return web.json_response({"ok": True}, status=202)
 
+    async def uv_cycle(request):
+        try:
+            mode = (await request.json())["mode"]
+        except (ValueError, KeyError, TypeError):
+            raise web.HTTPBadRequest()
+        if mode not in p.UV_MODES.values() or not monitor.bottle_id:
+            raise web.HTTPBadRequest()
+        if not monitor.request_uv(mode):
+            raise web.HTTPConflict()
+        return web.json_response({"ok": True}, status=202)
+
     async def choose(request):
         try:
             bottle = (await request.json())["bottle"]
@@ -200,6 +277,7 @@ def make_app(monitor: Monitor, port: int) -> web.Application:
     app.router.add_get("/", index)
     app.router.add_get("/api/state", state)
     app.router.add_post("/api/measure", measure)
+    app.router.add_post("/api/uv", uv_cycle)
     app.router.add_post("/api/choose", choose)
     app.router.add_static("/static", ROOT / "static")
     app.cleanup_ctx.append(background)

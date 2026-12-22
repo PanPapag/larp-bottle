@@ -3,9 +3,8 @@
 Request  { fixed32 id = 1; Any body = 2 }
 Response { fixed32 id = 1; enum code = 2; Any body = 3 }
 
-Only read requests are defined here, on purpose. The cap also accepts UV, factory
-reset, calibration and firmware-update commands; READS is the allowlist that keeps
-this app from ever sending one.
+The cap also accepts factory reset, calibration and firmware-update commands. READS and
+COMMANDS are the allowlists that keep this app from ever sending one.
 """
 
 import struct
@@ -19,6 +18,7 @@ READS = frozenset({
     "CapActivationLog", "CapHydroReminderSettings", "CapDoNotDisturbSettings",
     "CapLowBatterySettings",
 })
+COMMANDS = frozenset({"CapUvActivate"})
 CODES = {0: "FAIL", 1: "SUCCESS", 2: "NOT_SUPPORTED"}
 UI_STATES = [
     "on", "fault", "uv_maintenance", "uv_normal", "uv_adventure", "paired",
@@ -93,9 +93,13 @@ def as_float(raw: int) -> float:
 
 
 def request(request_id: int, name: str, body: bytes = b"") -> bytes:
-    if name not in READS:
-        raise ValueError(f"{name} is not an allowed read request")
-    any_msg = _bytes_field(1, f"type.googleapis.com/RequestGet{name}".encode())
+    if name in READS:
+        verb = "Get"
+    elif name in COMMANDS:
+        verb = "Set"
+    else:
+        raise ValueError(f"{name} is not an allowed request")
+    any_msg = _bytes_field(1, f"type.googleapis.com/Request{verb}{name}".encode())
     if body:
         any_msg += _bytes_field(2, body)
     return b"\x0d" + struct.pack("<I", request_id) + _bytes_field(2, any_msg)
@@ -105,6 +109,11 @@ def log_query(after: int, limit: int) -> bytes:
     """Entries with timestamp > after, oldest first."""
     query = (b"\x08" + _varint(after) if after else b"") + b"\x15" + struct.pack("<I", limit)
     return _bytes_field(1, query)
+
+
+def uv_activate(mode: str) -> bytes:
+    number = next(n for n, name in UV_MODES.items() if name == mode)
+    return b"\x08" + _varint(number)
 
 
 def response(data: bytes) -> tuple[int, str, str, dict]:

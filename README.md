@@ -19,8 +19,9 @@ to that one. **Change bottle** goes back to the list.
 
 ## How it works
 
-- `protocol.py`: message encoding, and the allowlist of read requests. The app never changes a
-  setting, starts a UV cycle or touches firmware.
+- `protocol.py`: message encoding, and the allowlist of requests. The only command is starting or
+  stopping a UV cycle, and only when you click it. The app never changes a setting or touches
+  firmware.
 - `bottle.py`: the Bluetooth connection.
 - `hydration.py`: distance to volume, and drink/refill detection.
 - `store.py`: history in `data/larq.db` (git-ignored), kept after the bottle drops old entries.
@@ -29,6 +30,9 @@ to that one. **Change bottle** goes back to the list.
 Each sync connects for a few seconds and disconnects, so the phone app can still use the bottle.
 Routine syncs only read the bottle's own log. **Measure now** triggers the distance sensor, which
 also adds an entry to that log.
+
+A UV start is sent once and never retried, so it can't fire later when the cap may be off. Keep the
+cap closed while it runs: UV-C light can harm eyes and skin.
 
 Volumes are estimates. Drinks are inferred from drops in level, so pouring water out counts too.
 

@@ -175,6 +175,12 @@ function render() {
   set('uv', u ? ago(u.ts) : '–');
   set('uv-sub', u ? `${u.mode[0].toUpperCase() + u.mode.slice(1)} cycle, ${uv.filter(v => v.ts > s.now - 86400).length} in 24 h` : 'None in 7 days');
 
+  const job = s.purifier, active = job && (job.phase === 'waiting' || job.phase === 'running');
+  const mode = {standard: 'Normal', adventure: 'Adventure', maintenance: 'Quick maintenance', stop: 'Stop'}[job?.mode];
+  set('uv-now', !job ? 'Ready' : job.phase === 'waiting' ? `${mode}: contacting the bottle…`
+    : job.phase === 'running' ? `${mode} running, ${Math.floor(s.now - job.started)} s` : job.mode === 'stop' ? job.message : `${mode}: ${job.message}`);
+  document.querySelectorAll('[data-uv]').forEach(b => { b.disabled = b.dataset.uv === 'stop' ? !!job?.stop && active : active; });
+
   // Redraw charts and table only when something changed, so hover and focus survive polling.
   const key = JSON.stringify([s.daily, s.history, s.events, s.size, goal, innerWidth]);
   if (key === drawn) return;
@@ -216,5 +222,10 @@ $('measure').onclick = async () => {
   refresh();
 };
 addEventListener('resize', () => state && render());
+document.querySelectorAll('[data-uv]').forEach(b => b.onclick = async () => {
+  b.disabled = true;
+  await fetch('/api/uv', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({mode: b.dataset.uv})}).catch(() => {});
+  refresh();
+});
 refresh();
-setInterval(refresh, 3000);
+setInterval(refresh, 2000);

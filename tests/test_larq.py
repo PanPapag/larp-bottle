@@ -29,8 +29,8 @@ def test_request_bytes():
         "5265717565737447657443617055695374617465")
 
 
-def test_only_reads_allowed():
-    for name in ("CapUvActivate", "CapFactoryReset", "CapEnterDfuMode"):
+def test_only_allowlisted_requests():
+    for name in ("CapUvConfig", "CapFactoryReset", "CapEnterDfuMode"):
         with pytest.raises(ValueError):
             p.request(1, name)
 
@@ -176,4 +176,71 @@ def test_replies_meant_for_other_programs_are_ignored():
         assert not future.done()
         b._received(None, bytearray(reply("CapTofState", b"", rid=7)))
         assert future.result()[2] == "ResponseGetCapTofState"
+    asyncio.run(go())
+
+
+def uv_bottle(states, sent, refuse=False, nearby=True):
+    """A pretend bottle that reports `states` in turn, repeating the last."""
+    class Fake:
+        def __init__(self, *_): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *_): pass
+
+        @staticmethod
+        async def scan(want=None, timeout=0): return {"LARQ_a": (object(), -40)} if nearby else {}
+
+        async def get(self, name, body=b"", timeout=6):
+            if name == "CapUvActivate":
+                sent.append(p.UV_MODES[body[1]])
+                if refuse:
+                    raise p.ProtocolError("FAIL")
+                return {}
+            state = states.pop(0) if len(states) > 1 else states[0]
+            return {1: [p.UI_STATES.index(state)]}
+    return Fake
+
+
+@pytest.mark.parametrize("states, options, age, sent, phase", [
+    (["idle", "uv_normal", "hydration_reminder", "uv_normal", "idle"], {}, 0, ["standard"], "ended"),
+    (["uv_interlock"], {}, 0, ["standard"], "failed"),
+    (["idle"], {}, 0, ["standard"], "failed"),
+    (["idle"], {"refuse": True}, 0, ["standard"], "failed"),
+    (["idle"], {"nearby": False}, 0, [], "failed"),
+    (["idle"], {}, 60, [], "failed"),
+])
+def test_purify(monkeypatch, states, options, age, sent, phase):
+    from larq_webui import server
+    actual, sleep = [], asyncio.sleep
+    monkeypatch.setattr(server, "Bottle", uv_bottle(states, actual, **options))
+    monkeypatch.setattr(server.asyncio, "sleep", lambda _: sleep(0))
+
+    async def go():
+        m = Monitor(Store(":memory:"), 60, None)
+        m.choose("LARQ_a")
+        assert m.request_uv("standard") and not m.request_uv("adventure")
+        m.uv["asked"] -= age
+        await m.purify("LARQ_a", m.uv)
+        assert actual == sent and m.uv["phase"] == phase and m.uv["message"]
+    asyncio.run(go())
+
+
+def test_purify_can_be_stopped_or_cancelled(monkeypatch):
+    from larq_webui import server
+    sent = []
+    monkeypatch.setattr(server, "Bottle", uv_bottle(["uv_adventure"], sent))
+
+    async def go():
+        m = Monitor(Store(":memory:"), 60, None)
+        m.choose("LARQ_a")
+        m.request_uv("adventure")
+        m.request_uv("stop")
+        await m.purify("LARQ_a", m.uv)
+        assert sent == []  # cancelled before it was sent
+        m.request_uv("adventure")
+        task = asyncio.create_task(m.purify("LARQ_a", m.uv))
+        await asyncio.sleep(0.05)
+        assert m.uv["phase"] == "running"
+        m.request_uv("stop")
+        await task
+        assert sent == ["adventure", "stop"] and m.uv["phase"] == "ended"
     asyncio.run(go())
