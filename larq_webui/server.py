@@ -14,7 +14,9 @@ from .store import Store
 
 log = logging.getLogger("larq")
 ROOT = Path(__file__).parent
-UV_EXPIRES = 30  # seconds after which an undelivered UV request is dropped
+# The bottle advertises in bursts that can be 10-20 s apart, so searches need to be patient.
+SEARCH = 30
+UV_EXPIRES = 45  # seconds after the click when an undelivered UV request is dropped
 MEASURE_TRIES = 5  # syncs to keep trying a requested measurement for
 PAGE = 5  # log entries per request; replies must fit in one ~180 byte message
 
@@ -71,16 +73,17 @@ class Monitor:
             job.update(phase=phase, message=message)
 
         try:
-            found = await Bottle.scan(target, 12)
+            left = UV_EXPIRES - (time.time() - job["asked"])
+            found = await Bottle.scan(target, max(1, left))
             if target not in found:
-                return end("failed", "Bottle not found. Tap it to wake it, then try again.")
+                return end("failed", "Bottle not found, so nothing was started. Tap it to wake it, then try again.")
             async with Bottle(found[target][0], target) as b:
                 if job["mode"] == "stop":
                     await b.get("CapUvActivate", p.uv_activate("stop"))
                     return end("ended", "Stop sent.")
                 if job["stop"] or target != self.bottle_id:
                     return end("ended", "Cancelled before it started.")
-                if time.time() - job["asked"] > UV_EXPIRES:
+                if time.time() - job["asked"] > UV_EXPIRES + 15:  # connecting takes a while too
                     return end("failed", "The bottle was busy for too long, so nothing was started. Try again.")
                 try:
                     await b.get("CapUvActivate", p.uv_activate(job["mode"]))
@@ -143,7 +146,7 @@ class Monitor:
 
     async def sync(self, target: str | None):
         self.status = "searching"
-        found = await Bottle.scan(target, 15 if target else 6)
+        found = await Bottle.scan(target, SEARCH if target else 6)
         if target != self.bottle_id:
             return  # the user switched bottles meanwhile
         if target is None:

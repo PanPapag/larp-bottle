@@ -177,7 +177,7 @@ function render() {
 
   const job = s.purifier, active = job && (job.phase === 'waiting' || job.phase === 'running');
   const mode = {standard: 'Normal', adventure: 'Adventure', maintenance: 'Quick maintenance', stop: 'Stop'}[job?.mode];
-  set('uv-now', !job ? 'Ready' : job.phase === 'waiting' ? `${mode}: contacting the bottle…`
+  set('uv-now', !job ? 'Ready' : job.phase === 'waiting' ? `${mode}: looking for the bottle, up to 45 s…`
     : job.phase === 'running' ? `${mode} running, ${Math.floor(s.now - job.started)} s` : job.mode === 'stop' ? job.message : `${mode}: ${job.message}`);
   document.querySelectorAll('[data-uv]').forEach(b => { b.disabled = b.dataset.uv === 'stop' ? !!job?.stop && active : active; });
 
