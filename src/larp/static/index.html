@@ -5,6 +5,17 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>LARP bottle</title>
 <link rel="icon" href="data:,">
+<script>
+  // Before the page draws, so it never flashes the wrong colours
+  const dark = matchMedia('(prefers-color-scheme: dark)');
+  function applyTheme() {
+    const t = localStorage.theme;
+    document.documentElement.dataset.theme = t === 'light' || t === 'dark' ? t : dark.matches ? 'dark' : 'light';
+  }
+  applyTheme();
+  dark.addEventListener('change', applyTheme);
+  addEventListener('storage', applyTheme);
+</script>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
@@ -108,6 +119,10 @@
     <button class="main">Save</button> <span id="saved" class="sub" role="status"></span>
   </form></section>
   <section class="card"><ul class="rows">
+    <li><span id="theme-label">Theme</span><div class="choice" role="radiogroup" aria-labelledby="theme-label">
+      <label><input type="radio" name="theme" value="system"><span>System</span></label>
+      <label><input type="radio" name="theme" value="light"><span>Light</span></label>
+      <label><input type="radio" name="theme" value="dark"><span>Dark</span></label></div></li>
     <li><span>Your bottle: <b id="set-id"></b></span><button id="change">Change bottle</button></li>
     <li><span>Drinks and refills</span><a class="button" href="/api/export.csv" download>Export CSV</a></li>
   </ul></section>

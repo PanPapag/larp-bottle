@@ -357,6 +357,10 @@ $('change').onclick = () => { location.hash = '#home'; send('/api/choose', {bott
 document.querySelectorAll('[data-uv]').forEach(b => b.onclick = () => { b.disabled = true; send('/api/uv', {mode: b.dataset.uv}); });
 $('routine').onchange = () => { logTop = 0; logEnd = null; renderLogs(); };
 $('older').onclick = () => renderLogs(true);
+document.querySelectorAll('[name=theme]').forEach(r => {
+  r.checked = r.value === (localStorage.theme || 'system');
+  r.onchange = () => { localStorage.theme = r.value; applyTheme(); };
+});
 $('settings').oninput = () => { $('settings').dirty = true; set('saved', ''); };
 $('settings').onsubmit = async e => {
   e.preventDefault();

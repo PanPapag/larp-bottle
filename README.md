@@ -47,7 +47,7 @@ It keeps running after you close the terminal, but does not start by itself afte
   hand, or leave a bottle reading out of the total if you poured the water away.
 - **Bottle**: water level, cap, tilt, battery, activity, reminders, UV purification and filter life.
 - **Logs**: what the server and the bottle have been doing, kept for 30 days.
-- **Settings**: bottle name, goal, change bottle, CSV export.
+- **Settings**: bottle name, goal, theme (system, light or dark), change bottle, CSV export.
 
 The bottle keeps its own log, so drinks taken while it is out of range appear at the right time after
 the next sync.

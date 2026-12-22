@@ -1,8 +1,8 @@
 :root { color-scheme: light; --page:#f5f6fa; --card:#fff; --ink:#1f3a5a; --soft:#64758a; --line:#dfe4ea; --hover:#e9ecf1;
   --blue:#257de0; --navy:#1f3a5a; --on-navy:#fff; --yellow:#f5c652; --shell:#23272c; --glass:#dfe5ec; --bad:#b93a2c;
   --shadow:0 1px 2px rgb(0 0 0 / .05); }
-@media (prefers-color-scheme: dark) { :root { color-scheme: dark; --page:#0f151c; --card:#19222c; --ink:#e8eef5; --soft:#9aa9b9;
-  --line:#2c3845; --hover:#243140; --blue:#338ced; --navy:#d7e4f2; --on-navy:#14202d; --shell:#5b6672; --glass:#111820; --bad:#f08a7c; --shadow:none; } }
+:root[data-theme=dark] { color-scheme: dark; --page:#0f151c; --card:#19222c; --ink:#e8eef5; --soft:#9aa9b9;
+  --line:#2c3845; --hover:#243140; --blue:#338ced; --navy:#d7e4f2; --on-navy:#14202d; --shell:#5b6672; --glass:#111820; --bad:#f08a7c; --shadow:none; }
 * { box-sizing: border-box; margin: 0; }
 [hidden] { display: none !important; }
 body { background: var(--page); color: var(--ink); font: 15px/1.45 "Avenir Next", Nunito, system-ui, sans-serif; max-width: 1120px; margin: auto; padding: 20px 20px 48px; }
@@ -18,7 +18,7 @@ button.main { background: var(--navy); border-color: var(--navy); color: var(--o
 button:disabled { opacity: .5; cursor: default; }
 button.icon { border: 0; font-size: 26px; line-height: 1; padding: 6px 14px; }
 :focus-visible { outline: 2.5px solid var(--blue); outline-offset: 2px; }
-input:not([type=checkbox]) { font: inherit; color: var(--ink); background: var(--page); border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; width: 100%; margin-top: 4px; }
+input:not([type=checkbox], [type=radio]) { font: inherit; color: var(--ink); background: var(--page); border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; width: 100%; margin-top: 4px; }
 #notice { background: #1f3a5a; color: #fff; border-radius: 22px; padding: 12px 24px; margin-bottom: 20px; }
 .card { background: var(--card); border-radius: 24px; padding: 24px; min-width: 0; }
 .page > .card, .page > .cols { margin-top: 16px; }
@@ -49,6 +49,8 @@ input:not([type=checkbox]) { font: inherit; color: var(--ink); background: var(-
 .rows li > :nth-child(2) { margin-left: auto; } .rows span { overflow-wrap: anywhere; } .rows b { font-weight: 700; } .rows button, .rows .button { padding: 4px 12px; font-size: 13px; }
 .rows button, .rows .button, #entries .sub { white-space: nowrap; flex: none; }
 #change, .rows .button { width: 120px; padding: 6px 0; line-height: 20px; text-align: center; }
+.choice { display: flex; flex: none; padding: 2px; border: 1.5px solid var(--line); border-radius: 30px; } .choice input { position: absolute; opacity: 0; } .choice span { display: block; padding: 4px 12px; border-radius: 30px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.choice span:hover { background: var(--hover); } .choice :checked + span { background: var(--navy); color: var(--on-navy); } .choice :focus-visible + span { outline: 2.5px solid var(--blue); outline-offset: 2px; }
 #entries { max-height: 300px; overflow: auto; margin-top: 8px; } .off b { text-decoration: line-through; color: var(--soft); }
 #found { margin-top: 16px; }
 .hero { display: flex; gap: 32px; align-items: center; } .hero > div { flex: 1; min-width: 0; } .hero .sub { margin-bottom: 16px; }
