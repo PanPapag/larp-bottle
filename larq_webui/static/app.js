@@ -157,8 +157,9 @@ function renderGoal() {
   svg.pace.setAttribute('visibility', today && part < 1 ? 'visible' : 'hidden');
   set('percent', `${Math.floor(part * 100)}%`);
   set('amount', `${num(day.total)} / ${num(goal)} ml`);
+  $('pace').classList.toggle('key', today && part < 1);
   const behind = due * goal - day.total;
-  set('pace', part >= 1 ? 'Goal reached' : !today ? `${num(goal - day.total)} ml short of the goal` : behind > 50 ? `${num(behind)} ml behind an even pace (yellow dot)` : 'On pace for today');
+  set('pace', part >= 1 ? 'Goal reached' : !today ? `${num(goal - day.total)} ml short of the goal` : behind > 50 ? `${num(behind)} ml behind an even pace` : 'On pace for today');
 }
 function renderDay() {
   const today = state.diary.date;
@@ -179,7 +180,7 @@ function renderDay() {
   if (focus) $('week').querySelector(`[data-date="${focus}"]`)?.focus();
   $('entries').replaceChildren(...day.entries.toReversed().map(e => {
     const li = make('li', null, {className: e.counted ? '' : 'off'}), what = make('span');
-    what.append(make('b', `${e.kind === 'refill' ? '+' : ''}${num(e.ml)} ml`), ` ${e.kind === 'refill' ? 'refill' : e.source === 'manual' ? 'added by hand' : e.counted ? 'from the bottle' : 'not counted'}`);
+    what.append(make('b', `${e.kind === 'refill' ? '+' : ''}${num(e.ml)} ml`), ` ${e.kind === 'refill' ? 'refill' : e.source === 'manual' ? 'added by hand' : e.counted ? '' : 'not counted'}`);
     li.append(what, make('span', clock(e.ts), {className: 'sub'}));
     if (e.source === 'manual') li.append(make('button', 'Delete', {onclick: () => send(`/api/drinks/${e.id.slice(1)}`, null, 'DELETE')}));
     else if (e.kind === 'drink') li.append(make('button', e.counted ? 'Don’t count' : 'Count', {title: 'Use this for water you poured out', onclick: () => send('/api/count', {ts: e.ts, counted: !e.counted})}));
@@ -196,7 +197,7 @@ async function renderHome() {
   const l = state.level;
   set('mini-level', l?.ml != null ? `${num(l.ml)} ml` : '–');
   set('mini-sub', l?.ml != null ? `left, measured ${ago(l.ts)}` : 'No reading yet');
-  set('mini-link', `${state.linked ? '● Live' : state.status === 'not_found' || state.status === 'error' ? '○ Offline' : state.synced_at ? `Synced ${ago(state.synced_at)}` : 'Connecting…'}${state.info.battery != null ? `  ·  Battery ${state.info.battery}%` : ''}`);
+  set('mini-link', `${state.linked ? '● Live' : state.status === 'not_found' || state.status === 'error' ? '○ Offline' : state.synced_at ? `Synced ${ago(state.synced_at)}` : 'Connecting…'}`);
   pour(mini, l?.ml != null ? l.ml / state.size : 0);
   if (key !== dayKey) {
     dayKey = key;
@@ -217,7 +218,7 @@ const STATES = {on: 'Awake', idle: 'Idle', charging: 'Charging', charged: 'Fully
 function renderBottle() {
   const s = state, i = s.info, busy = s.status === 'searching' || s.status === 'syncing', seen = s.synced_at ? `Synced ${ago(s.synced_at)}` : 'Not synced yet';
   set('name', s.diary.name);
-  set('status', s.following ? (s.linked ? `● Connected live. ${seen}` : `○ Not connected, retrying… ${seen}`)
+  set('status', s.following ? (s.linked ? '● Connected live' : `○ Not connected, retrying… ${seen}`)
     : {starting: 'Starting…', searching: `Looking for the bottle… ${seen}`, syncing: `Reading the bottle… ${seen}`, ok: seen, not_found: `Bottle not found. ${seen}`, error: `Connection failed. ${seen}`}[s.status] || '');
   set('live', s.following ? 'Stop live' : 'Go live');
   $('live').setAttribute('aria-pressed', s.following);
@@ -227,20 +228,20 @@ function renderBottle() {
   const l = s.level, pct = l?.ml == null ? 0 : l.ml / s.size;
   set('level', !l ? '–' : l.ml == null ? 'Can’t tell' : `${num(l.ml)} ml`);
   set('level-sub', !l ? '' : l.blocked ? `Something was covering the sensor under the cap ${ago(l.ts)}. Wipe it dry and measure again.`
-    : l.ml == null ? `No water surface found ${ago(l.ts)}. It may be empty or tilted.` : `${Math.round(pct * 100)}% of ${s.size} ml, measured ${ago(l.ts)}`);
+    : l.ml == null ? `No water surface found ${ago(l.ts)}. It may be empty or tilted.` : `of ${s.size} ml, measured ${ago(l.ts)}`);
   const m = s.motion, tilting = s.linked && m && m.angle != null && s.now - m.seen < 12;
   pour(big, pct, tilting && m.angle > 5 ? m.angle * (m.x < 0 ? -1 : 1) : 0);
   set('tilt', !tilting ? 'Not known' : (m.angle < 15 ? 'Upright' : m.angle < 60 ? 'Tilted' : m.angle < 120 ? 'Lying on its side' : 'Upside down') + (m.moving ? ', moving' : ''));
-  set('tilt-sub', !tilting ? (s.following ? '' : 'Go live to follow it.') : `${m.angle}° from upright.${m.angle >= 15 ? ' Stand it upright before measuring.' : ''}`);
+  set('tilt-sub', !tilting ? (s.following ? '' : 'Go live to follow it.') : m.angle >= 15 ? `${m.angle}° from upright. Stand it upright before measuring.` : '');
 
   const c = s.cap, fresh = c && s.now - c.seen < 8 && (s.linked || !s.following), moved = s.cap_log.at(-1);
   set('cap', !c || s.following && !fresh ? 'Not known' : c.closed ? '● Closed' : '○ Open');
-  set('cap-sub', s.linked ? (moved ? `${moved.closed ? 'Closed' : 'Opened'} at ${clock(moved.ts)}` : 'Live') : c ? `Checked ${ago(c.seen)}` : 'Go live to follow it');
+  set('cap-sub', s.linked ? (moved ? `Since ${clock(moved.ts)}` : '') : c ? `Checked ${ago(c.seen)}` : '');
   if (i.battery != null) {
     set('battery', `${i.battery}%`);
     set('battery-sub', i.state === 'charging' ? 'Charging' : i.state === 'charged' ? 'Fully charged' : i.battery <= 20 ? '⚠ Low, not charging' : 'Not charging');
     set('state', STATES[i.state] || i.state.replaceAll('_', ' '));
-    set('state-sub', s.linked ? 'Live' : s.synced_at ? `At last sync, ${clock(s.synced_at)}` : '');
+    set('state-sub', !s.linked && s.synced_at ? `At last sync, ${clock(s.synced_at)}` : '');
     const r = i.reminder, q = i.quiet;
     set('reminder', r.state ? `Every ${Math.round(r.every / 60)} min` : 'Off');
     set('reminder-sub', r.state ? `${secs(r.start)} to ${secs(r.stop)}${r.state === 2 ? ', adaptive' : ''}` : '');
@@ -253,7 +254,7 @@ function renderBottle() {
 
   const job = s.purifier, active = !!job && (job.phase === 'waiting' || job.phase === 'running'), open = s.linked && fresh && !c.closed;
   const mode = {standard: 'Normal', adventure: 'Adventure', maintenance: 'Quick', stop: 'Stop'}[job?.mode];
-  set('uv-now', !active && open ? 'Close the cap first' : !job ? 'Ready' : job.phase === 'waiting' ? (s.linked ? `${mode}: starting…` : `${mode}: looking for the bottle, up to 45 s…`)
+  set('uv-now', !active && open ? 'Close the cap first' : !job ? '' : job.phase === 'waiting' ? (s.linked ? `${mode}: starting…` : `${mode}: looking for the bottle, up to 45 s…`)
     : job.phase === 'running' ? `${mode} running, ${Math.floor(s.now - job.started)} s` : job.mode === 'stop' ? job.message : `${mode}: ${job.message}`);
   document.querySelectorAll('[data-uv]').forEach(b => { b.disabled = b.dataset.uv === 'stop' ? active && job.stop : active || open; });
 }
