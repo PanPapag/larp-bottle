@@ -18,6 +18,7 @@ ROOT = Path(__file__).parent
 # The bottle advertises in bursts that can be 10-20 s apart, so searches need to be patient.
 SEARCH = 30
 UV_EXPIRES = 45  # seconds after the click when an undelivered UV request is dropped
+TILT_EVERY = 5  # the bottle takes 2 s per tilt reading and answers nothing else meanwhile
 MEASURE_TRIES = 5  # syncs to keep trying a requested measurement for
 PAGE = 5  # log entries per request; replies must fit in one ~180 byte message
 
@@ -45,6 +46,7 @@ class Monitor:
         self.measure = 0  # tries left for a requested measurement
         self.sensor_busy = False
         self.cap: dict | None = None
+        self.motion: dict | None = None
         self.cap_log: deque = deque(maxlen=20)
         self.due = 0.0  # when live mode next reads everything
         self.uv: dict | None = None  # the UV cycle asked for from the page
@@ -120,6 +122,7 @@ class Monitor:
                 if state in ("uv_interlock", "fault"):
                     return end("failed", "The bottle blocked the UV light. Close the cap and try again."
                                if state == "uv_interlock" else "The bottle reported a fault.")
+                self.info["state"] = state
                 active = state in ("uv_maintenance", "uv_normal", "uv_adventure")
                 seen, quiet = seen or active, 0 if active else quiet + 1
                 await self.check_cap(b)
@@ -151,6 +154,24 @@ class Monitor:
             log.info("cap %s %s", "closed" if closed else "open", touch)
         return changed
 
+    async def check_motion(self, b: Bottle):
+        try:
+            tilt = p.parse_tilt(await b.get("CapAccelerometerState"))
+        except p.ProtocolError:
+            return
+        old, now = self.motion, time.time()
+        shift = max(abs(tilt[k] - old[k]) for k in "xyz") if old else 0
+        self.motion = {**tilt, "seen": now, "moving": shift > 0.08}
+
+    async def check_state(self, b: Bottle):
+        try:
+            state = p.parse_ui_state(await b.get("CapUiState"))
+        except p.ProtocolError:
+            return
+        if state != self.info.get("state"):
+            log.info("bottle is %s", state)
+        self.info["state"] = state
+
     async def follow(self, target: str):
         """Live mode: hold the connection until it drops or live mode is turned off."""
         self.status = "searching"
@@ -160,7 +181,7 @@ class Monitor:
             return
         self.status = "syncing"
         async with Bottle(found[target][0], target) as b:
-            self.due, pulls = 0, []
+            self.due, pulls, tilt_at = 0, [], 0
             last = self.cap_log[-1] if self.cap_log else None
             while self.following and target == self.bottle_id:
                 if self.uv and self.uv["phase"] == "waiting":
@@ -171,6 +192,11 @@ class Monitor:
                     await self.read_all(b, target)
                     self.due = min(self.due, time.time() + (10 if self.measure else self.interval))
                 await self.check_cap(b)
+                await self.check_state(b)
+                if time.time() >= tilt_at:
+                    await self.check_motion(b)
+                    moving = self.motion and self.motion["moving"]
+                    tilt_at = time.time() + (0 if moving else TILT_EVERY)
                 self.linked = True
                 if self.cap_log and self.cap_log[-1] is not last:
                     last = self.cap_log[-1]
@@ -301,7 +327,7 @@ class Monitor:
             "now": now, "status": self.status, "error": self.error, "synced_at": self.synced_at,
             "found": [{"name": n, "signal": r} for n, (r, _) in sorted(self.found.items(), key=lambda x: -x[1][0])],
             "measuring": bool(self.measure), "sensor_busy": self.sensor_busy, "purifier": self.uv,
-            "following": self.following, "linked": self.linked, "cap": self.cap, "cap_log": list(self.cap_log), "bottle": self.bottle_id, "size": size, "info": self.info,
+            "following": self.following, "linked": self.linked, "cap": self.cap, "motion": self.motion, "cap_log": list(self.cap_log), "bottle": self.bottle_id, "size": size, "info": self.info,
             "level": level, "history": history, "daily": hydration.daily(evts, now),
             "events": evts[-60:], "uv": uv,
         }
@@ -314,7 +340,9 @@ async def local_only(request: web.Request, handler):
     origin = request.headers.get("Origin")
     if request.host not in allowed or (origin and origin.removeprefix("http://") not in allowed):
         raise web.HTTPForbidden()
-    return await handler(request)
+    response = await handler(request)
+    response.headers["Cache-Control"] = "no-cache"  # so an updated page shows up on reload
+    return response
 
 
 def make_app(monitor: Monitor, port: int) -> web.Application:

@@ -7,6 +7,7 @@ The cap also accepts factory reset, calibration and firmware-update commands. RE
 COMMANDS are the allowlists that keep this app from ever sending one.
 """
 
+import math
 import struct
 
 NUS_RX = "6e400002-b5a3-f393-e0a9-e50e24dcca9e"  # we write here
@@ -17,6 +18,7 @@ READS = frozenset({
     "CapUiState", "CapTimeSettings", "CapTofState", "CapTofSettings", "CapTofLog",
     "CapActivationLog", "CapHydroReminderSettings", "CapDoNotDisturbSettings",
     "CapLowBatterySettings", "CapHallEffectSensorState", "CapBottleSensorState", "CapSipSensorState",
+    "CapAccelerometerState",
 })
 COMMANDS = frozenset({"CapUvActivate"})
 CODES = {0: "FAIL", 1: "SUCCESS", 2: "NOT_SUPPORTED"}
@@ -153,6 +155,16 @@ def parse_activation_log(body: dict) -> list[dict]:
 def parse_hall(body: dict) -> bool:
     """The magnetic sensor: True while the magnet is close."""
     return bool(first(inner(body), 2))
+
+
+def parse_tilt(body: dict) -> dict:
+    """Acceleration in g, and the angle from upright: 0 standing, 90 lying, 180 upside down."""
+    f = inner(body)
+    x, y, z = (as_float(first(f, n)) for n in (1, 2, 3))
+    size = math.sqrt(x * x + y * y + z * z)
+    angle = math.degrees(math.acos(max(-1.0, min(1.0, z / size)))) if size > 0.2 else None
+    return {"x": round(x, 2), "y": round(y, 2), "z": round(z, 2),
+            "angle": None if angle is None else round(angle)}
 
 
 def parse_touch(body: dict) -> dict:

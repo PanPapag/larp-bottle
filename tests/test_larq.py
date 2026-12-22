@@ -326,3 +326,10 @@ def test_a_vanished_bottle_times_out_instead_of_hanging():
     start = time.time()
     asyncio.run(go())
     assert time.time() - start < 1
+
+
+@pytest.mark.parametrize("xyz, angle", [
+    ((0, 0, 0.7), 0), ((1, 0, 0), 90), ((0, -0.7, 0.7), 45), ((0, 0, -1), 180), ((0, 0, 0), None)])
+def test_tilt(xyz, angle):
+    vector = b"".join(bytes([n << 3 | 5]) + struct.pack("<f", v) for n, v in enumerate(xyz, 1))
+    assert p.parse_tilt({1: [vector]})["angle"] == angle

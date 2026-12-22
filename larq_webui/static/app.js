@@ -155,8 +155,16 @@ function render() {
   const l = s.level, pct = l?.ml == null ? 0 : l.ml / s.size;
   set('level', !l ? '–' : l.ml == null ? 'Can’t tell' : `${num(l.ml)} ml`);
   set('level-sub', !l ? '' : l.blocked ? `Something was covering the sensor under the cap ${ago(l.ts)}. Wipe it dry and measure again.` : l.ml == null ? `No water surface found ${ago(l.ts)}. It may be empty or tilted.` : `${Math.round(pct * 100)}% of ${s.size} ml, measured ${ago(l.ts)}`);
-  $('water').setAttribute('y', 320 - 244 * pct);
-  $('water').style.y = `${320 - 244 * pct}px`;
+  // Live tilt: tip the bottle, keep the water surface level around the body's centre.
+  const m = s.motion, tilting = s.linked && m && m.angle != null && s.now - m.seen < 12;
+  const lean = tilting && m.angle > 5 ? m.angle * (m.x < 0 ? -1 : 1) : 0, rad = lean * Math.PI / 180;
+  const squash = Math.min(1, Math.abs(Math.cos(rad)) + .45 * Math.abs(Math.sin(rad)));
+  $('bottle').style.transform = `rotate(${lean}deg) scale(${1 - .45 * Math.abs(Math.sin(rad))})`;
+  $('slosh').style.transform = `rotate(${-lean}deg)`;
+  $('water').style.y = `${198 + (122 - 244 * pct) * squash}px`;
+  const pose = !tilting ? null : m.angle < 15 ? 'Upright' : m.angle < 60 ? 'Tilted' : m.angle < 120 ? 'Lying on its side' : 'Upside down';
+  set('tilt', pose ? pose + (m.moving ? ', moving' : '') : 'Not known yet');
+  set('tilt-sub', !tilting ? (s.following ? '' : 'Go live to follow it.') : `${m.angle}° from upright.${m.angle >= 15 ? ' Stand it upright before measuring, or the water level will be off.' : ''}`);
 
   const today = s.daily.at(-1).ml, progress = Math.min(100, Math.round(today / goal * 100));
   set('today', `${num(today)} ml`);
@@ -167,7 +175,7 @@ function render() {
     set('battery', `${i.battery}%`);
     set('battery-sub', i.state === 'charging' ? 'Charging' : i.state === 'charged' ? 'Fully charged' : i.battery <= 20 ? '⚠ Low, not charging' : 'Not charging');
     set('state', STATES[i.state] || i.state.replaceAll('_', ' '));
-    set('state-sub', `At last sync, ${clock(s.synced_at)}`);
+    set('state-sub', s.linked ? 'Live' : s.synced_at ? `At last sync, ${clock(s.synced_at)}` : '');
     const r = i.reminder;
     set('reminder', r.state ? `Every ${Math.round(r.every / 60)} min` : 'Off');
     set('reminder-sub', r.state ? `${secs(r.start)} to ${secs(r.stop)}${r.state === 2 ? ', adaptive' : ''}` : '');

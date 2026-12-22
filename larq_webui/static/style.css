@@ -24,7 +24,9 @@ section { background: var(--card); border-radius: 14px; padding: 20px; min-width
 .wide { grid-column: 1 / -1; }
 .hero { display: flex; gap: 28px; align-items: center; }
 .hero > div { flex: 1; min-width: 0; }
-#bottle { height: 270px; flex: none; }
+#bottle { height: 270px; flex: none; overflow: visible; transition: transform .3s linear; }
+#slosh { transform-origin: 70px 198px; transition: transform .3s linear; }
+#cap-sub { margin-bottom: 14px; }
 .cap { fill: var(--soft); } .empty { fill: var(--line); } .water { fill: var(--blue); transition: y .8s ease; }
 .big { font-size: 46px; font-weight: 650; line-height: 1.15; }
 .mid { font-size: 23px; font-weight: 600; line-height: 1.3; }
@@ -47,4 +49,4 @@ th { position: sticky; top: 0; background: var(--card); text-align: left; font-s
 th, td { padding: 7px 8px 7px 0; border-bottom: 1px solid var(--line); } .n { text-align: right; font-variant-numeric: tabular-nums; }
 #tip { position: fixed; pointer-events: none; background: var(--ink); color: var(--card); border-radius: 6px; padding: 5px 9px; font-size: 13px; z-index: 2; white-space: nowrap; }
 @media (max-width: 760px) { main { grid-template-columns: minmax(0, 1fr); } #bottle { height: 210px; } .hero { gap: 18px; } .big { font-size: 36px; } }
-@media (prefers-reduced-motion: reduce) { .water { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .water, #bottle, #slosh { transition: none; } }

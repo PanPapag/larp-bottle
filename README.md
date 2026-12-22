@@ -31,7 +31,8 @@ Each sync connects for a few seconds and disconnects, so the phone app can still
 Routine syncs only read the bottle's own log. **Measure now** triggers the distance sensor, which
 also adds an entry to that log.
 
-**Go live** keeps the connection open instead: the cap (open or closed) updates within a second and a
+**Go live** keeps the connection open instead: the cap (open or closed) and what the bottle is
+doing update within a second or two, tilt every few seconds and a
 drink shows up a few seconds after you close it. While live, the phone app may not be able to connect
 and the bottle uses more battery.
 

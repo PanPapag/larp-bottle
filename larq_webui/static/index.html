@@ -27,7 +27,7 @@
       <rect x="38" y="8" width="64" height="46" rx="9" class="cap"/>
       <g clip-path="url(#body)">
         <rect width="140" height="330" class="empty"/>
-        <rect id="water" width="140" height="330" y="330" class="water"/>
+        <g id="slosh"><rect id="water" x="-400" width="940" height="900" y="330" class="water"/></g>
       </g>
     </svg>
     <div>
@@ -49,6 +49,7 @@
   <section class="wide"><div class="row"><div><h2>Cap</h2><p class="mid" id="cap" role="status">–</p></div>
       <button id="live" class="plain" aria-pressed="false">Go live</button></div>
     <p class="sub" id="cap-sub"></p>
+    <h2>Position</h2><p class="mid" id="tilt">–</p><p class="sub" id="tilt-sub"></p>
     <ul class="sub" id="cap-log"></ul>
   </section>
   <section class="wide" id="purifier"><h2>Purify with UV light</h2>
