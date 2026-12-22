@@ -16,7 +16,7 @@ Security > Bluetooth).
 
 - **Home**: daily goal, week strip, drinks through the day, streaks, 30 day trend. Add drinks by hand,
   or leave a bottle reading out of the total if you poured the water away.
-- **Bottle**: level, cap, tilt, battery, activity, and UV purification.
+- **Bottle**: level, cap, tilt, battery, activity, UV purification, and filter life.
 - **Logs**: what the server and the bottle have been doing, kept for 30 days.
 - **Settings**: bottle name, goal, change bottle, CSV export.
 

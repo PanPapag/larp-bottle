@@ -8,6 +8,8 @@ from . import hydration
 from .store import Store
 
 DEFAULT_GOAL = 2000
+# LARQ's ratings: replace after this many litres or two months, whichever comes first.
+FILTERS = {"essential": {"litres": 94, "days": 60}, "advanced": {"litres": 151, "days": 60}}
 
 
 def day_of(ts: float) -> date:
@@ -54,10 +56,26 @@ class Diary:
                 out[day_of(e["ts"])] = out.get(day_of(e["ts"]), 0) + e["ml"]
         return out
 
+    def install_filter(self, bottle: str, kind: str | None, installed: int = 0):
+        """Record a new filter for this bottle, or none."""
+        self.store.set_setting(f"filter:{bottle}", kind and {"kind": kind, "installed": installed})
+
+    def filter(self, bottle, size, now: float) -> dict | None:
+        """The filter in use, and the share of its life left by volume or age, whichever is lower."""
+        fitted = self.store.setting(f"filter:{bottle}")
+        if not fitted:
+            return None
+        rating = FILTERS[fitted["kind"]]
+        ml = sum(e["ml"] for e in self.entries(bottle, size) if e["kind"] == "drink" and e["counted"]
+                 and e["source"] == "bottle" and e["ts"] >= fitted["installed"])
+        used = max(ml / 1000 / rating["litres"], (now - fitted["installed"]) / 86400 / rating["days"])
+        return {**fitted, **rating, "ml": ml, "left": min(1, max(0, 1 - used))}
+
     def summary(self, bottle, size, now: float) -> dict:
         totals, today = self.totals(bottle, size), day_of(now)
         return {"version": self.store.version, "goal": self.goal, "goal_set": self.store.setting("goal") is not None,
-                "name": self.store.setting("name") or "LARQ bottle", "date": today.isoformat(),
+                "name": self.store.setting("name") or "LARQ bottle",
+                "filter": self.filter(bottle, size, now), "date": today.isoformat(),
                 "today": totals.get(today, 0), "streak": streaks(totals, self.goal, today)}
 
     def day(self, bottle, size, day: date) -> dict:

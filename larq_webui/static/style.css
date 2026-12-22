@@ -18,7 +18,7 @@ button.main { background: var(--navy); border-color: var(--navy); color: var(--o
 button:disabled { opacity: .5; cursor: default; }
 button.icon { border: 0; font-size: 26px; line-height: 1; padding: 6px 14px; }
 :focus-visible { outline: 2.5px solid var(--blue); outline-offset: 2px; }
-input:not([type=checkbox]) { font: inherit; color: var(--ink); background: var(--page); border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; width: 100%; margin-top: 4px; }
+input:not([type=checkbox]), select { font: inherit; color: var(--ink); background: var(--page); border: 1.5px solid var(--line); border-radius: 12px; padding: 10px 12px; width: 100%; margin-top: 4px; }
 #notice { background: #1f3a5a; color: #fff; border-radius: 22px; padding: 12px 24px; margin-bottom: 20px; }
 .card { background: var(--card); border-radius: 24px; padding: 24px; min-width: 0; }
 .page > .card, .page > .cols { margin-top: 16px; }
@@ -55,6 +55,7 @@ input:not([type=checkbox]) { font: inherit; color: var(--ink); background: var(-
 #bottle { height: 270px; flex: none; margin-left: 16px; overflow: visible; transition: transform .3s linear; }
 .slosh { transform-origin: 70px 198px; transition: transform .3s linear; } .water { fill: var(--blue); transition: y .6s ease; } .shell { fill: none; stroke: var(--shell); stroke-width: 7; } .solid { fill: var(--shell); } .glass { fill: var(--glass); }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-content: space-around; }
+.four { grid-template-columns: repeat(4, 1fr); margin: 16px 0; } .buttons { display: flex; flex-wrap: wrap; gap: 8px; } #filter-none { margin: 8px 0 16px; }
 #uv-now { font-size: 16px; font-weight: 600; color: var(--soft); }
 .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin: 16px 0; } .modes button { border-radius: 18px; padding: 14px 16px; text-align: left; } .modes b, .modes span { display: block; } .modes span { font-size: 13px; font-weight: 500; color: var(--soft); }
 #log li { align-items: baseline; padding: 8px 0; font-size: 14px; } #log time { color: var(--soft); flex: none; width: 128px; font-variant-numeric: tabular-nums; } #log li > :nth-child(2) { margin-left: 0; } #log .WARNING, #log .ERROR { color: var(--bad); font-weight: 600; } #older { margin-top: 16px; }
@@ -63,7 +64,7 @@ dialog { margin: auto; border: 0; border-radius: 26px; padding: 24px; width: min
 .amounts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; width: 100%; } .amounts button { padding: 10px 0; } .actions { display: flex; justify-content: flex-end; gap: 8px; width: 100%; }
 #tip { position: fixed; pointer-events: none; background: #1f3a5a; color: #fff; border-radius: 10px; padding: 6px 12px; font-size: 13px; z-index: 5; white-space: nowrap; border: 1px solid #ffffff30; }
 @media (max-width: 760px) {
-  body { padding: 16px 16px 112px; } .cols { grid-template-columns: minmax(0, 1fr); } .modes { grid-template-columns: 1fr 1fr; }
+  body { padding: 16px 16px 112px; } .cols { grid-template-columns: minmax(0, 1fr); } .modes, .four { grid-template-columns: 1fr 1fr; }
   nav { position: fixed; bottom: 16px; left: 16px; right: 16px; width: auto; margin: 0; z-index: 4; justify-content: space-between; border: 1px solid var(--line); } nav a { flex: 1; flex-direction: column; gap: 2px; padding: 8px 4px; font-size: 13px; }
   header.days h1 { min-width: 0; font-size: 19px; } #week svg { width: 42px; height: 40px; } #bottle { height: 210px; margin-left: 0; } .hero { gap: 16px; } #log time { width: 96px; }
 }

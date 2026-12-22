@@ -11,7 +11,7 @@ from pathlib import Path
 from aiohttp import web
 
 from . import hydration, protocol as p
-from .diary import Diary
+from .diary import FILTERS, Diary
 from .monitor import Monitor
 from .store import DatabaseLog, Store
 
@@ -123,6 +123,18 @@ def make_app(monitor: Monitor, port: int) -> web.Application:
             if not isinstance(data["name"], str):
                 raise web.HTTPBadRequest()
             store.set_setting("name", data["name"].strip()[:40])
+        return ok()
+
+    @routes.post("/api/filter")
+    async def fit_filter(request):
+        """Record a new filter, or that there is none. Nothing is sent to the bottle."""
+        data = await body(request)
+        kind = data.get("kind")
+        if not monitor.bottle_id or "kind" not in data or (kind is not None and kind not in list(FILTERS)):
+            raise web.HTTPBadRequest()
+        now = int(time.time())
+        diary.install_filter(monitor.bottle_id, kind, whole(data.get("installed", now), 0, now + 60) if kind else 0)
+        log.info("Filter: %s", f"{kind} installed" if kind else "removed")
         return ok()
 
     @routes.post("/api/measure")

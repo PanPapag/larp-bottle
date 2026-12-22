@@ -434,3 +434,20 @@ def test_weak_echoes_near_the_sensor_are_ignored():
     m.choose("A")
     m.store.add("tof", "A", [{**r, "trigger": 0} for r in readings[:-1]])
     assert m.level()["distance_mm"] == 64
+
+
+def test_filter_life_is_the_lower_of_volume_and_age():
+    store = Store(":memory:")
+    diary, now = Diary(store), noon() + 86400
+    assert diary.filter("A", 680, now) is None
+    diary.install_filter("A", "essential", noon())
+    store.add("tof", "A", [{"ts": noon() + n, "trigger": 4, "distance_mm": mm, "kcps": 9000} for n, mm in ((-9, 20), (-5, 60), (60, 160))])
+    store.add_drink(noon() + 90, 500)  # not from the bottle, so not through its filter
+    first, second = [e for e in diary.entries("A", 680) if e["source"] == "bottle"]
+    fitted = diary.filter("A", 680, now)
+    assert fitted["ml"] == second["ml"]
+    assert fitted["left"] == pytest.approx(1 - 1 / 60)
+    assert diary.filter("A", 680, now + 90 * 86400)["left"] == 0
+    assert diary.filter("B", 680, now) is None
+    diary.install_filter("A", None)
+    assert diary.filter("A", 680, now) is None

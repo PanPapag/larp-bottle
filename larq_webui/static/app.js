@@ -259,6 +259,36 @@ function renderBottle() {
   document.querySelectorAll('[data-uv]').forEach(b => { b.disabled = b.dataset.uv === 'stop' ? active && job.stop : active || open; });
 }
 
+// Filter
+function renderFilter() {
+  const f = state.diary.filter;
+  $('filter').hidden = $('filter-remove').hidden = !f;
+  $('filter-none').hidden = !!f;
+  if (!f) return;
+  const age = state.now - f.installed, hours = Math.floor(age / 3600);
+  set('filter-left', `${Math.floor(f.left * 100)}%`);
+  set('filter-say', f.left <= 0 ? 'Time to replace it' : `Replace within ${days(Math.max(1, Math.ceil(f.days - age / 86400)))}`);
+  set('filter-volume', `${(f.ml / 1000).toFixed(1)} litres`);
+  set('filter-litres', `of ${f.litres} litres`);
+  set('filter-age', hours < 1 ? 'Under an hour' : hours < 48 ? `${hours} ${hours === 1 ? 'hour' : 'hours'}` : days(Math.floor(hours / 24)));
+  set('filter-kind', f.kind === 'advanced' ? 'Advanced' : 'Essential');
+  set('filter-date', `Installed ${new Date(f.installed * 1000).toLocaleDateString('en-US', {month: 'short', day: 'numeric'})}`);
+}
+$('filter-new').onclick = () => {
+  const now = new Date();
+  $('filter-when').value = $('filter-when').max = `${iso(now)}T${now.toTimeString().slice(0, 5)}`;
+  set('filter-error', '');
+  $('filter-dialog').showModal();
+};
+$('filter-remove').onclick = () => $('remove-dialog').showModal();
+document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
+$('filter-form').onsubmit = async e => {
+  e.preventDefault();
+  if (await send('/api/filter', {kind: $('filter-type').value, installed: new Date($('filter-when').value).getTime() / 1000})) $('filter-dialog').close();
+  else set('filter-error', 'Couldn’t save it. Is the server running?');
+};
+$('remove-form').onsubmit = async e => { e.preventDefault(); if (await send('/api/filter', {kind: null})) $('remove-dialog').close(); };
+
 // Logs
 let logTop = 0, logEnd;
 const line = r => {
@@ -311,10 +341,11 @@ function render() {
     if (Math.abs(s.info.clock_offset || 0) > 300) notes.push('The bottle’s clock is wrong, so drink times may be off. Opening the LARQ phone app resets it.');
     if (s.sensor_busy) notes.push(s.measuring ? 'The bottle hasn’t given a clear reading yet, so the level shown is the earlier one. Trying again shortly.' : 'The bottle couldn’t get a clear reading, so the level shown is the earlier one. Stand it upright, wipe under the cap if it’s wet, and try again.');
   }
+  if (s.bottle && s.diary.filter?.left === 0) notes.push('Time to replace the filter.');
   notice(notes.join(' '));
   if (picking) return renderPicker();
   if (now === 'home') renderHome();
-  if (now === 'bottle') renderBottle();
+  if (now === 'bottle') { renderBottle(); renderFilter(); }
   if (now === 'logs') renderLogs();
   if (now === 'settings') {
     set('set-id', s.bottle);

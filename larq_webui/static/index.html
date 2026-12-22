@@ -83,6 +83,18 @@
     </div>
     <p class="sub"><strong>Keep the cap on and closed until it finishes.</strong> UV-C light can harm eyes and skin. No mode makes murky water safe.</p>
   </section>
+  <section class="card"><h1>Filter</h1>
+    <p id="filter-none" class="sub">No filter recorded.</p>
+    <div class="tiles four" id="filter">
+      <div><h2>Life left</h2><p class="mid" id="filter-left"></p><p class="sub" id="filter-say"></p></div>
+      <div><h2>Volume filtered</h2><p class="mid" id="filter-volume"></p><p class="sub" id="filter-litres"></p></div>
+      <div><h2>Age</h2><p class="mid" id="filter-age"></p><p class="sub">of 2 months</p></div>
+      <div><h2>Type</h2><p class="mid" id="filter-kind"></p><p class="sub" id="filter-date"></p></div>
+    </div>
+    <div class="buttons"><button id="filter-new">Install a new filter</button>
+      <a class="button" href="https://www.livelarq.com/shop/filters" target="_blank" rel="noopener noreferrer">Order a filter</a>
+      <button id="filter-remove">Remove filter</button></div>
+  </section>
 </main>
 
 <main id="page-logs" class="page" hidden>
@@ -111,6 +123,19 @@
   <label>Time <input id="drink-time" type="time" required></label>
   <p id="drink-error" class="sub" role="alert"></p>
   <div class="actions"><button type="button" id="cancel">Cancel</button><button class="main" value="add">Add</button></div>
+</form></dialog>
+<dialog id="filter-dialog"><form id="filter-form">
+  <h1>Install a new filter</h1>
+  <p class="sub">This restarts the count here. The LARQ phone app keeps its own.</p>
+  <label>Type <select id="filter-type"><option value="essential">Essential</option><option value="advanced">Advanced</option></select></label>
+  <label>Installed <input id="filter-when" type="datetime-local" required></label>
+  <p id="filter-error" class="sub" role="alert"></p>
+  <div class="actions"><button type="button" data-close>Cancel</button><button class="main">Install</button></div>
+</form></dialog>
+<dialog id="remove-dialog"><form id="remove-form">
+  <h1>Remove the filter?</h1>
+  <p class="sub">The dashboard will forget its age and volume.</p>
+  <div class="actions"><button type="button" data-close>Keep</button><button class="main">Remove</button></div>
 </form></dialog>
 <div id="tip" hidden></div>
 <script src="/static/app.js"></script>
