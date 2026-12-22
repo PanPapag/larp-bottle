@@ -10,6 +10,9 @@ h1 { font-size: 22px; }
 h2 { font-size: 13px; font-weight: 500; color: var(--soft); }
 #status { color: var(--soft); flex: 1; }
 button { font: inherit; font-weight: 600; color: #fff; background: #2370cd; border: 0; border-radius: 8px; padding: 9px 16px; cursor: pointer; }
+button.plain { background: none; color: var(--ink); border: 1px solid var(--line); }
+#picker ul { list-style: none; padding: 0; } #picker li { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); }
+#picker li span { flex: 1; overflow-wrap: anywhere; } #picker .sub { margin: 4px 0 14px; }
 button:disabled { opacity: .55; cursor: default; }
 :focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 #notice { background: var(--card); border-left: 4px solid var(--warn); border-radius: 6px; padding: 10px 14px; margin-bottom: 16px; }

@@ -17,6 +17,7 @@ class Store:
             CREATE TABLE IF NOT EXISTS uv (
                 bottle TEXT, ts INTEGER, mode TEXT, battery INTEGER,
                 PRIMARY KEY (bottle, ts, mode));
+            CREATE TABLE IF NOT EXISTS chosen (id INTEGER PRIMARY KEY CHECK (id = 1), bottle TEXT);
         """)
 
     def add(self, table: str, bottle: str, rows: list[dict]):
@@ -35,6 +36,10 @@ class Store:
         return [dict(r) for r in self.db.execute(
             f"SELECT * FROM {table} WHERE bottle = ? AND ts >= ? ORDER BY ts", (bottle, since))]
 
-    def last_bottle(self) -> str | None:
-        row = self.db.execute("SELECT bottle FROM tof ORDER BY ts DESC LIMIT 1").fetchone()
+    def chosen(self) -> str | None:
+        row = self.db.execute("SELECT bottle FROM chosen").fetchone()
         return row[0] if row else None
+
+    def choose(self, bottle: str | None):
+        with self.db:
+            self.db.execute("INSERT OR REPLACE INTO chosen VALUES (1, ?)", (bottle,))

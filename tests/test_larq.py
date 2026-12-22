@@ -95,3 +95,32 @@ def test_pull_pages_through_log_and_resumes():
         assert b.calls == 4
         assert [r["ts"] for r in m.store.rows("tof", "LARQ_test")] == [*range(1, 13), 20]
     asyncio.run(go())
+
+
+def test_never_connects_to_an_unchosen_bottle(monkeypatch):
+    from larq_webui import server
+    connected = []
+
+    class Fake:
+        def __init__(self, device, name):
+            connected.append(name)
+            raise RuntimeError("stop here")
+
+        @staticmethod
+        async def scan(want=None, timeout=0):
+            return {"LARQ_a": (object(), -80), "LARQ_b": (object(), -40)}
+    monkeypatch.setattr(server, "Bottle", Fake)
+
+    async def go():
+        m = Monitor(Store(":memory:"), 60, None)
+        await m.sync(None, False)
+        assert m.status == "choose" and not connected
+        assert [f["name"] for f in m.snapshot()["found"]] == ["LARQ_b", "LARQ_a"]
+        m.choose("LARQ_missing")
+        await m.sync("LARQ_missing", False)
+        assert m.status == "not_found" and not connected
+        m.choose("LARQ_b")
+        with pytest.raises(RuntimeError):
+            await m.sync("LARQ_b", False)
+        assert connected == ["LARQ_b"] and m.store.chosen() == "LARQ_b"
+    asyncio.run(go())

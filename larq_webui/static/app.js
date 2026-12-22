@@ -109,9 +109,34 @@ const STATES = {on: 'Awake', idle: 'Idle', charging: 'Charging', charged: 'Fully
   battery_low: 'Low on battery', measuring: 'Measuring', locked: 'Locked', fault: 'Reporting a fault',
   uv_maintenance: 'Cleaning', uv_normal: 'Cleaning', uv_adventure: 'Cleaning', uv_interlock: 'UV blocked'};
 
+async function choose(bottle) {
+  await fetch('/api/choose', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({bottle})}).catch(() => {});
+  refresh();
+}
+
+function renderPicker() {
+  set('status', state.found.length ? 'Scanning for bottles…' : 'Looking for bottles nearby…');
+  const key = JSON.stringify(state.found);
+  if (key === drawn) return;
+  drawn = key;
+  $('found').replaceChildren(...state.found.map(b => {
+    const li = document.createElement('li'), name = document.createElement('span'), button = document.createElement('button');
+    name.textContent = `${b.name} (signal ${b.signal} dBm)`;
+    button.textContent = 'This is mine';
+    button.onclick = () => choose(b.name);
+    li.append(name, button);
+    return li;
+  }));
+}
+
 function render() {
+  const picking = !state.bottle;
+  $('picker').hidden = !picking;
+  document.querySelector('main').hidden = $('measure').hidden = $('change').hidden = picking;
+  if (picking) { $('notice').hidden = true; tip(); renderPicker(); return; }
   const s = state, i = s.info, goal = +localStorage.goal || 2000, busy = s.status === 'searching' || s.status === 'syncing';
   const seen = s.synced_at ? `Synced ${ago(s.synced_at)}` : 'Not synced yet';
+  $('change').title = `Connected to ${s.bottle}`;
   set('status', {starting: 'Starting…', searching: `Looking for the bottle… ${seen}`, syncing: `Reading the bottle… ${seen}`,
     ok: seen, not_found: `Bottle not found. ${seen}`, error: `Connection failed. ${seen}`}[s.status]);
   $('measure').disabled = busy || s.measuring;
@@ -182,6 +207,7 @@ $('goal').onchange = e => {
   e.target.value = localStorage.goal;
   if (state) render();
 };
+$('change').onclick = () => choose(null);
 $('measure').onclick = async () => {
   $('measure').disabled = true;
   await fetch('/api/measure', {method: 'POST'}).catch(() => {});

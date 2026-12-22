@@ -9,27 +9,37 @@ from . import protocol as p
 
 
 class Bottle:
-    def __init__(self, device, on_battery=None, on_disconnect=None):
-        self.name = device.name
-        self._on_battery = on_battery
-        self._client = BleakClient(
-            device, timeout=15, disconnected_callback=lambda _: on_disconnect and on_disconnect())
+    def __init__(self, device, name: str):
+        self.name = name
+        self._client = BleakClient(device, timeout=15)
         self._ids = itertools.count(1)
         self._lock = asyncio.Lock()
         self._waiting: tuple[int, asyncio.Future] | None = None
         self._buffer = b""
 
     @staticmethod
-    async def find(timeout: float = 15):
-        return await BleakScanner.find_device_by_filter(
-            lambda d, a: (a.local_name or d.name or "").upper().startswith("LARQ_"), timeout=timeout)
+    async def scan(want: str | None = None, timeout: float = 15) -> dict:
+        """Nearby bottles as {name: (device, signal dBm)}. Stops early once `want` is seen."""
+        found, seen = {}, asyncio.Event()
+
+        def advert(device, data):
+            name = data.local_name or device.name or ""
+            if name.upper().startswith("LARQ_"):
+                found[name] = (device, data.rssi)
+                if name == want:
+                    seen.set()
+
+        async with BleakScanner(advert):
+            try:
+                await asyncio.wait_for(seen.wait(), timeout)
+            except TimeoutError:
+                pass
+        return found
 
     async def __aenter__(self):
         await self._client.connect()
         try:
             await self._client.start_notify(p.NUS_TX, self._received)
-            if self._on_battery:
-                await self._client.start_notify(p.BATTERY, lambda _, b: self._on_battery(b[0]))
         except BaseException:
             await self._client.disconnect()
             raise
@@ -37,10 +47,6 @@ class Bottle:
 
     async def __aexit__(self, *_):
         await self._client.disconnect()
-
-    @property
-    def connected(self) -> bool:
-        return self._client.is_connected
 
     def _received(self, _, data: bytearray):
         if not self._waiting:

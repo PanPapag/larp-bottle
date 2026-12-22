@@ -18,17 +18,29 @@ PAGE = 5  # log entries per request; replies must fit in one ~180 byte message
 
 
 class Monitor:
-    """Connects briefly, reads, and lets go, so the phone app can still use the bottle."""
+    """Connects briefly, reads, and lets go, so the phone app can still use the bottle.
+
+    Only ever connects to the bottle the user chose: there may be others in the room.
+    """
 
     def __init__(self, store: Store, interval: int, size: int | None):
         self.store, self.interval, self.forced_size = store, interval, size
-        self.bottle_id = store.last_bottle()
+        self.wake = asyncio.Event()
+        self.found: dict[str, tuple[int, float]] = {}  # name: signal, last seen
+        self._reset(store.chosen())
+
+    def _reset(self, bottle: str | None):
+        self.bottle_id = bottle
         self.status, self.error = "starting", None
         self.info: dict = {}
         self.synced_at: float | None = None
         self.live: dict | None = None
         self.measure = False
-        self.wake = asyncio.Event()
+
+    def choose(self, bottle: str | None):
+        self.store.choose(bottle)
+        self._reset(bottle)
+        self.wake.set()
 
     def request_measure(self):
         self.measure = True
@@ -38,27 +50,39 @@ class Monitor:
         while True:
             self.wake.clear()
             measure, self.measure = self.measure, False
+            target = self.bottle_id
             try:
-                await asyncio.wait_for(self.sync(measure), 90)
+                await asyncio.wait_for(self.sync(target, measure), 90)
             except Exception as e:
+                if target != self.bottle_id:
+                    continue
                 self.status = "error"
                 self.error = str(e) or type(e).__name__
                 log.warning("sync failed: %s", self.error)
             try:
                 # Retry sooner when the bottle was asleep or out of range.
                 await asyncio.wait_for(
-                    self.wake.wait(), self.interval if self.status == "ok" else min(30, self.interval))
+                    self.wake.wait(), {"ok": self.interval, "choose": 1}.get(self.status, min(30, self.interval)))
             except TimeoutError:
                 pass
 
-    async def sync(self, measure: bool):
+    async def sync(self, target: str | None, measure: bool):
         self.status = "searching"
-        device = await Bottle.find()
-        if not device:
+        found = await Bottle.scan(target, 15 if target else 6)
+        if target != self.bottle_id:
+            return  # the user switched bottles meanwhile
+        if target is None:
+            # Bottles advertise in bursts, so keep listing one for a while after it goes quiet.
+            now = time.time()
+            self.found = {n: v for n, v in self.found.items() if now - v[1] < 120}
+            self.found |= {name: (rssi, now) for name, (_, rssi) in found.items()}
+            self.status, self.error = "choose", None
+            return
+        if target not in found:
             self.status, self.error = "not_found", None
             return
         self.status = "syncing"
-        async with Bottle(device) as b:
+        async with Bottle(found[target][0], target) as b:
             info = {"battery": await b.battery(),
                     "state": p.parse_ui_state(await b.get("CapUiState"))}
             clock_ms = p.first(p.inner(await b.get("CapTimeSettings")), 1)
@@ -71,7 +95,9 @@ class Monitor:
                 live = {"ts": int(time.time()), **p.parse_tof(await b.get("CapTofState", timeout=12))}
             await self.pull(b, "tof", "CapTofLog", p.parse_tof_log)
             await self.pull(b, "uv", "CapActivationLog", p.parse_activation_log)
-        self.bottle_id, self.info = b.name, info
+        if target != self.bottle_id:
+            return
+        self.info = info
         self.live = live or self.live
         self.synced_at, self.status, self.error = time.time(), "ok", None
         log.info("synced: battery %s%%, %s", info["battery"], info["state"])
@@ -107,6 +133,7 @@ class Monitor:
                    and (v := hydration.volume(r["distance_mm"], size)) is not None]
         return {
             "now": now, "status": self.status, "error": self.error, "synced_at": self.synced_at,
+            "found": [{"name": n, "signal": r} for n, (r, _) in sorted(self.found.items(), key=lambda x: -x[1][0])],
             "measuring": self.measure, "bottle": self.bottle_id, "size": size, "info": self.info,
             "level": level, "history": history, "daily": hydration.daily(evts, now),
             "events": evts[-60:], "uv": uv,
@@ -137,6 +164,16 @@ def make_app(monitor: Monitor, port: int) -> web.Application:
         monitor.request_measure()
         return web.json_response({"ok": True}, status=202)
 
+    async def choose(request):
+        try:
+            bottle = (await request.json())["bottle"]
+        except (ValueError, KeyError, TypeError):
+            raise web.HTTPBadRequest()
+        if bottle is not None and bottle not in monitor.found:
+            raise web.HTTPBadRequest()
+        monitor.choose(bottle)
+        return web.json_response({"ok": True})
+
     async def background(_):
         task = asyncio.create_task(monitor.run())
         yield
@@ -146,6 +183,7 @@ def make_app(monitor: Monitor, port: int) -> web.Application:
     app.router.add_get("/", index)
     app.router.add_get("/api/state", state)
     app.router.add_post("/api/measure", measure)
+    app.router.add_post("/api/choose", choose)
     app.router.add_static("/static", ROOT / "static")
     app.cleanup_ctx.append(background)
     return app

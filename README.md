@@ -14,6 +14,9 @@ On macOS the terminal needs Bluetooth permission (System Settings > Privacy & Se
 Options: `--interval 120` (seconds between syncs), `--size 680|1000` (if the bottle reports the
 wrong size), `--port`, `--db`.
 
+The first time, the page lists the LARQ bottles nearby and asks which is yours. It only ever connects
+to that one. **Change bottle** goes back to the list.
+
 ## How it works
 
 - `protocol.py`: message encoding, and the allowlist of read requests. The app never changes a

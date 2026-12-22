@@ -11,10 +11,16 @@
 <header>
   <h1>LARQ bottle</h1>
   <p id="status" role="status">Loading…</p>
+  <button id="change" class="plain" hidden>Change bottle</button>
   <button id="measure">Measure now</button>
 </header>
+<section id="picker" hidden>
+  <h1>Which bottle is yours?</h1>
+  <p class="sub">Tap or tilt your bottle to wake it, and close the LARQ app on your phone. If yours isn’t listed yet, wait: other people’s bottles can show up first. To tell them apart, hold yours against the computer; its signal gets closer to zero.</p>
+  <ul id="found"></ul>
+</section>
 <p id="notice" hidden></p>
-<main>
+<main hidden>
   <section class="hero" aria-label="Water level">
     <svg id="bottle" viewBox="0 0 140 330" aria-hidden="true">
       <defs><clipPath id="body"><path d="M42 62h56v14c0 14 26 20 26 48v174a22 22 0 0 1-22 22H38a22 22 0 0 1-22-22V124c0-28 26-34 26-48z"/></clipPath></defs>
