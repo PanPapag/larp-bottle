@@ -48,6 +48,7 @@ input:not([type=checkbox]) { font: inherit; color: var(--ink); background: var(-
 .rows { list-style: none; padding: 0; } .rows li { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); } .rows li:first-child { border-top: 0; }
 .rows li > :nth-child(2) { margin-left: auto; } .rows span { overflow-wrap: anywhere; } .rows b { font-weight: 700; } .rows button, .rows .button { padding: 4px 12px; font-size: 13px; }
 .rows button, .rows .button, #entries .sub { white-space: nowrap; flex: none; }
+#change, .rows .button { width: 120px; padding: 6px 0; line-height: 20px; text-align: center; }
 #entries { max-height: 300px; overflow: auto; margin-top: 8px; } .off b { text-decoration: line-through; color: var(--soft); }
 #found { margin-top: 16px; }
 .hero { display: flex; gap: 32px; align-items: center; } .hero > div { flex: 1; min-width: 0; } .hero .sub { margin-bottom: 16px; }
