@@ -1,0 +1,16 @@
+[project]
+name = "larq-webui"
+version = "0.1.0"
+description = "Local web dashboard for a LARQ smart bottle, over Bluetooth"
+requires-python = ">=3.11"
+dependencies = ["aiohttp>=3.10", "bleak>=1.0"]
+
+[project.scripts]
+larq-webui = "larq_webui.server:main"
+
+[dependency-groups]
+dev = ["pytest>=8"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"

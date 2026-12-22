@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LARQ bottle</title>
+<link rel="icon" href="data:,">
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header>
+  <h1>LARQ bottle</h1>
+  <p id="status" role="status">Loading…</p>
+  <button id="measure">Measure now</button>
+</header>
+<p id="notice" hidden></p>
+<main>
+  <section class="hero" aria-label="Water level">
+    <svg id="bottle" viewBox="0 0 140 330" aria-hidden="true">
+      <defs><clipPath id="body"><path d="M42 62h56v14c0 14 26 20 26 48v174a22 22 0 0 1-22 22H38a22 22 0 0 1-22-22V124c0-28 26-34 26-48z"/></clipPath></defs>
+      <rect x="38" y="8" width="64" height="46" rx="9" class="cap"/>
+      <g clip-path="url(#body)">
+        <rect width="140" height="330" class="empty"/>
+        <rect id="water" width="140" height="330" y="330" class="water"/>
+      </g>
+    </svg>
+    <div>
+      <h2>Water left</h2>
+      <p class="big" id="level">–</p>
+      <p class="sub" id="level-sub"></p>
+      <h2>Drunk today</h2>
+      <p class="mid" id="today">–</p>
+      <div class="meter" id="goal-meter" role="meter" aria-label="Progress to daily goal" aria-valuemin="0" aria-valuemax="100"><i></i></div>
+      <label class="sub">Daily goal <input id="goal" type="number" min="250" max="6000" step="50"> ml</label>
+    </div>
+  </section>
+  <section class="tiles" aria-label="Bottle status">
+    <div><h2>Battery</h2><p class="mid" id="battery">–</p><p class="sub" id="battery-sub"></p></div>
+    <div><h2>Bottle is</h2><p class="mid" id="state">–</p><p class="sub" id="state-sub"></p></div>
+    <div><h2>Last UV clean</h2><p class="mid" id="uv">–</p><p class="sub" id="uv-sub"></p></div>
+    <div><h2>Drink reminders</h2><p class="mid" id="reminder">–</p><p class="sub" id="reminder-sub"></p></div>
+  </section>
+  <section><h2>Drunk per day, ml</h2><div class="chart" id="week"></div></section>
+  <section><h2>Water in the bottle, last 48 hours, ml</h2><div class="chart" id="history"></div></section>
+  <section class="wide"><h2>Drinks and refills</h2>
+    <div class="scroll" tabindex="0"><table><thead><tr><th>When</th><th>What</th><th class="n">Amount</th></tr></thead><tbody id="events"></tbody></table></div>
+    <p class="sub">Worked out from changes in water level, so water you pour out counts as drunk.</p>
+  </section>
+</main>
+<div id="tip" hidden></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

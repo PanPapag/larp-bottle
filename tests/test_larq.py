@@ -1,0 +1,97 @@
+import asyncio
+import struct
+import time
+
+import pytest
+
+from larq_webui import hydration, protocol as p
+from larq_webui.server import Monitor
+from larq_webui.store import Store
+
+
+def field(n, data):
+    return p._bytes_field(n, data)
+
+
+def reply(name, body, rid=1, code=1):
+    any_msg = field(1, f"type.googleapis.com/ResponseGet{name}".encode()) + field(2, body)
+    return b"\x0d" + struct.pack("<I", rid) + bytes([0x10, code]) + field(3, any_msg)
+
+
+def tof_item(ts, trigger, mm, kcps):
+    return field(1, b"\x08" + p._varint(ts) + bytes([0x10, trigger])
+                 + b"\x1d" + struct.pack("<I", mm) + b"\x25" + struct.pack("<I", kcps))
+
+
+def test_request_bytes():
+    assert p.request(1, "CapUiState").hex() == (
+        "0d01000000122a0a28747970652e676f6f676c65617069732e636f6d2f"
+        "5265717565737447657443617055695374617465")
+
+
+def test_only_reads_allowed():
+    for name in ("CapUvActivate", "CapFactoryReset", "CapEnterDfuMode"):
+        with pytest.raises(ValueError):
+            p.request(1, name)
+
+
+def test_log_round_trip():
+    rid, code, name, body = p.response(reply("CapTofLog", tof_item(1790000100, 4, 120, 650), rid=9))
+    assert (rid, code, name) == (9, "SUCCESS", "ResponseGetCapTofLog")
+    assert p.parse_tof_log(body) == [{"ts": 1790000100, "trigger": 4, "distance_mm": 120, "kcps": 650}]
+
+
+def test_partial_reply_is_rejected():
+    whole = reply("CapTofLog", tof_item(1790000100, 4, 120, 650))
+    for cut in range(8, len(whole)):
+        with pytest.raises(p.ProtocolError):
+            p.response(whole[:cut])
+
+
+def test_volume():
+    assert hydration.volume(0, 680) is None
+    assert hydration.volume(215, 680) is None
+    assert hydration.volume(16, 680) == 680
+    levels = [hydration.volume(d, 680) for d in range(20, 215)]
+    assert levels == sorted(levels, reverse=True)
+
+
+def test_events():
+    def r(ts, mm):
+        return {"ts": ts, "distance_mm": mm}
+    evts = hydration.events([r(1, 60), r(2, 62), r(3, 64), r(4, 240), r(5, 120), r(6, 40)], 680)
+    assert [e["kind"] for e in evts] == ["drink", "drink", "refill"]
+    v = lambda d: hydration.volume(d, 680)
+    assert evts[0]["ts"] == 3  # two small sips add up to one drink
+    assert sum(e["ml"] for e in evts[:2]) == pytest.approx(v(60) - v(120), abs=1)
+
+
+def test_daily_covers_week_ending_today():
+    now = time.time()
+    days = hydration.daily([{"ts": now, "kind": "drink", "ml": 200},
+                            {"ts": now, "kind": "refill", "ml": 500}], now)
+    assert len(days) == 7 and days[-1]["ml"] == 200 and sum(d["ml"] for d in days) == 200
+
+
+def test_pull_pages_through_log_and_resumes():
+    log = [{"ts": t, "trigger": 4, "distance_mm": 100, "kcps": 400} for t in range(1, 13)]
+
+    class FakeBottle:
+        name = "LARQ_test"
+        calls = 0
+
+        async def get(self, name, body):
+            self.calls += 1
+            after = p.first(p.decode(p.first(p.decode(body), 1)), 1)
+            page = [r for r in log if r["ts"] > after][:5]
+            return p.decode(b"".join(tof_item(*r.values()) for r in page))
+
+    async def go():
+        m, b = Monitor(Store(":memory:"), 60, None), FakeBottle()
+        await m.pull(b, "tof", "CapTofLog", p.parse_tof_log)
+        assert b.calls == 3
+        log.append({"ts": 20, "trigger": 4, "distance_mm": 150, "kcps": 400})
+        await m.pull(b, "tof", "CapTofLog", p.parse_tof_log)
+        assert b.calls == 4
+        assert [r["ts"] for r in m.store.rows("tof", "LARQ_test")] == [*range(1, 13), 20]
+    asyncio.run(go())
