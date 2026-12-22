@@ -142,6 +142,12 @@ def make_app(monitor: Monitor, port: int) -> web.Application:
         monitor.request_measure()
         return ok(202)
 
+    @routes.post("/api/refilled")
+    async def refilled(_):
+        if not monitor.confirm_refill():
+            raise web.HTTPConflict()
+        return ok()
+
     @routes.post("/api/live")
     async def live(request):
         monitor.set_following((await body(request)).get("on") is True)

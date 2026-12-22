@@ -45,7 +45,7 @@ class Diary:
             if bottle:
                 ignored = self.store.ignored(bottle)
                 out += [{"id": f"b{e['ts']}", **e, "source": "bottle", "counted": e["ts"] not in ignored}
-                        for e in hydration.events(self.store.rows("tof", bottle), size)]
+                        for e in hydration.events(self.store.rows("tof", bottle), size, self.store.refilled(bottle))]
             self._key, self._entries = key, sorted(out, key=lambda e: e["ts"])
         return self._entries
 

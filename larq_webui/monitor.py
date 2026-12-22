@@ -38,6 +38,8 @@ class Monitor:
         self.info: dict = {}
         self.synced_at: float | None = None
         self.live: dict | None = None
+        self._settled = (None, None)
+        self.checked_refill = 0  # the possible refill we last asked a second reading for
         self.measure = 0  # tries left for a requested measurement
         self.sensor_busy = False
         self.cap: dict | None = None
@@ -286,11 +288,17 @@ class Monitor:
         await self.check_cap(b)
         live = None
         tries = self.measure
-        if tries:
+        if tries and self.cap and not self.cap["closed"]:
+            log.info("Not measuring: the lid is open")
+        elif tries:
             try:
                 live = {"ts": int(time.time()), **p.parse_tof(await b.get("CapTofState", timeout=12))}
                 if not hydration.trusted(live):
                     log.info("Unclear level reading ignored: %s mm, signal %s", live["distance_mm"], live["kcps"])
+                    live = None
+                await self.check_cap(b)
+                if live and not self.cap["closed"]:
+                    log.info("Level reading ignored: the lid was opened during it")
                     live = None
             except p.ProtocolError:
                 log.info("Level sensor busy (bottle is %s)", info["state"])  # it refuses during a UV cycle
@@ -304,6 +312,11 @@ class Monitor:
             self.measure = tries - 1 if live is None else 0
         self.live = live or self.live
         self.synced_at, self.status, self.error = time.time(), "ok", None
+        pending = self.settled()["pending"]
+        if pending and pending["ts"] != self.checked_refill:
+            self.checked_refill = pending["ts"]
+            self.measure = max(self.measure, 3)
+            log.info("Possible refill: checking with a second reading")
         self.store.add_battery(target, info["battery"])
         log.debug("Synced: battery %s%%, %s", info["battery"], info["state"])
 
@@ -321,14 +334,33 @@ class Monitor:
         reported = self.info.get("reported_size")
         return self.forced_size or (reported if reported in hydration.PROFILES else 680)
 
+    def settled(self) -> dict:
+        key = (self.store.version, self.bottle_id, self.size(), self.live and self.live["ts"])
+        if key != self._settled[0]:
+            rows = self.store.rows("tof", self.bottle_id) if self.bottle_id else []
+            # A direct measurement also reaches the bottle's log, a few seconds apart; use it once.
+            if self.live and (not rows or self.live["ts"] > rows[-1]["ts"] + 6):
+                rows.append(self.live)
+            self._settled = (key, hydration.settle(rows, self.size(), self.store.refilled(self.bottle_id)))
+        return self._settled[1]
+
+    def confirm_refill(self) -> bool:
+        """The user says the jump we put down to an obstruction was a refill."""
+        seen = self.settled()["obstructed"]
+        if seen:
+            self.store.set_setting(f"refilled:{self.bottle_id}", seen["ts"])
+            log.info("Refill confirmed by hand")
+        return seen is not None
+
     def level(self) -> dict | None:
         """The newest water level, from the bottle's log or a direct measurement."""
-        last = max([r for r in (*self.store.recent_tof(self.bottle_id), self.live) if r and hydration.trusted(r)],
-                   key=lambda r: r["ts"], default=None)
+        last = self.settled()["last"]
         if not last:
             return None
         ml = hydration.volume(last["distance_mm"], self.size())
         return {"ts": last["ts"], "ml": None if ml is None else round(ml),
+                "checking": self.settled()["pending"] is not None,
+                "obstructed": self.settled()["obstructed"] is not None,
                 "blocked": last["distance_mm"] < hydration.BLOCKED_MM,
                 "distance_mm": last["distance_mm"], "kcps": last["kcps"]}
 

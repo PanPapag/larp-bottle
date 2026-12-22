@@ -54,6 +54,7 @@ input:not([type=checkbox]) { font: inherit; color: var(--ink); background: var(-
 .hero { display: flex; gap: 32px; align-items: center; } .hero > div { flex: 1; min-width: 0; } .hero .sub { margin-bottom: 16px; }
 #bottle { height: 270px; flex: none; margin-left: 16px; overflow: visible; transition: transform .3s linear; }
 .slosh { transform-origin: 70px 198px; transition: transform .3s linear; } .water { fill: var(--blue); transition: y .6s ease; } .shell { fill: none; stroke: var(--shell); stroke-width: 7; } .solid { fill: var(--shell); } .glass { fill: var(--glass); }
+#refilled { margin-bottom: 16px; }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-content: space-around; }
 .four { grid-template-columns: repeat(4, 1fr); margin-top: 16px; } #filter-none { margin-top: 8px; }
 #uv-now { font-size: 16px; font-weight: 600; color: var(--soft); }

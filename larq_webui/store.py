@@ -56,11 +56,6 @@ class Store:
         return [dict(r) for r in self.db.execute(
             f"SELECT * FROM {table} WHERE bottle = ? AND ts >= ? ORDER BY ts", (bottle, since))]
 
-    def recent_tof(self, bottle: str | None) -> list[dict]:
-        """The latest readings, newest first."""
-        return [dict(r) for r in self.db.execute(
-            "SELECT * FROM tof WHERE bottle = ? ORDER BY ts DESC LIMIT 50", (bottle,))]
-
     def add_battery(self, bottle: str, percent: int):
         """Keep a sample when the level changes, or hourly."""
         last = self.db.execute("SELECT ts, percent FROM battery WHERE bottle = ? ORDER BY ts DESC LIMIT 1",
@@ -85,6 +80,10 @@ class Store:
     def set_setting(self, key: str, value):
         self._write("INSERT OR REPLACE INTO settings VALUES (?, ?)", (key, json.dumps(value)))
         self.version += 1
+
+    def refilled(self, bottle: str) -> int:
+        """The reading from which the user vouched for a refill."""
+        return self.setting(f"refilled:{bottle}", 0)
 
     def drinks(self) -> list[dict]:
         return [dict(r) for r in self.db.execute("SELECT * FROM drinks ORDER BY ts")]

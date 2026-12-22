@@ -62,7 +62,7 @@ def test_volume():
 def test_events():
     def r(ts, mm):
         return {"ts": ts, "distance_mm": mm, "kcps": 900}
-    evts = hydration.events([r(1, 60), r(2, 62), r(3, 64), r(4, 240), r(5, 120), r(6, 40)], 680)
+    evts = hydration.events([r(1, 60), r(2, 62), r(3, 64), r(4, 240), r(5, 120), r(60, 40), r(120, 40)], 680)
     assert [e["kind"] for e in evts] == ["drink", "drink", "refill"]
     v = lambda d: hydration.volume(d, 680)
     assert evts[0]["ts"] == 3  # two small sips add up to one drink
@@ -209,6 +209,8 @@ def test_measurement_survives_busy_sensor(monkeypatch):
     from larq_webui import monitor as server
     outcomes = [p.ProtocolError("CapTofState: FAIL"), {1: [bytes.fromhex("0d1e0000001588130000")]}]
 
+    lid = {"closed": True}
+
     class Fake:
         name = "LARQ_a"
 
@@ -226,6 +228,8 @@ def test_measurement_survives_busy_sensor(monkeypatch):
                 if isinstance(result, Exception):
                     raise result
                 return result
+            if name == "CapHallEffectSensorState":
+                return {1: [b"\x10\x01" if lid["closed"] else b""]}
             return {}
     monkeypatch.setattr(server, "Bottle", Fake)
 
@@ -238,6 +242,10 @@ def test_measurement_survives_busy_sensor(monkeypatch):
         await m.sync("LARQ_a")
         assert not m.snapshot()["measuring"] and not m.sensor_busy
         assert m.snapshot()["level"]["distance_mm"] == 30
+        lid["closed"] = False
+        m.request_measure()
+        await m.sync("LARQ_a")  # outcomes is empty, so measuring here would fail
+        assert m.status == "ok" and m.snapshot()["measuring"]
     asyncio.run(go())
 
 
@@ -427,7 +435,7 @@ def test_echo_must_be_strong_enough_for_its_distance():
 
 def test_weak_echoes_near_the_sensor_are_ignored():
     """Real readings: 15 mm at signal 139 looked like a 168 ml refill."""
-    readings = [{"ts": n, "distance_mm": mm, "kcps": kcps} for n, (mm, kcps) in enumerate(
+    readings = [{"ts": n * 60, "distance_mm": mm, "kcps": kcps} for n, (mm, kcps) in enumerate(
         [(212, 422), (53, 45), (24, 5312), (18, 8), (45, 1240), (64, 909), (15, 139), (66, 776)])]
     assert [e["kind"] for e in hydration.events(readings, 680)] == ["refill", "drink", "drink"]
     m = Monitor(Store(":memory:"), 60, None)
@@ -451,3 +459,38 @@ def test_filter_life_is_the_lower_of_volume_and_age():
     assert diary.filter("B", 680, now) is None
     diary.install_filter("A", None)
     assert diary.filter("A", 680, now) is None
+
+
+def test_refill_needs_a_second_reading():
+    """Real case: opening the lid gave 23 mm at signal 4736, which looked like a 156 ml refill."""
+    def at(ts, mm): return {"ts": ts, "distance_mm": mm, "kcps": round(3e6 / mm ** 2)}
+    lid = [at(0, 63), at(100, 23)]
+    s = hydration.settle(lid, 680)
+    assert s["events"] == [] and s["last"]["ts"] == 0 and s["pending"]["ts"] == 100
+    s = hydration.settle([*lid, at(103, 23)], 680)  # too soon to count as a second look
+    assert s["events"] == []
+    s = hydration.settle([*lid, at(200, 64)], 680)  # back to the old level: no refill, no drink
+    assert s["events"] == [] and s["last"]["ts"] == 200 and s["pending"] is None
+    s = hydration.settle([*lid, at(200, 24)], 680)
+    assert [(e["ts"], e["kind"]) for e in s["events"]] == [(100, "refill")]
+    s = hydration.settle([*lid, at(200, 30)], 680)  # drank some before the second reading
+    assert [e["kind"] for e in s["events"]] == ["refill", "drink"]
+
+
+def test_growing_droplet_is_not_a_refill():
+    """Real readings: something 15-23 mm away whose echo grew from weak to strong."""
+    seen = [(64, 909), (15, 139), (18, 190), (21, 1040), (20, 1001), (23, 4736), (9, 4157), (18, 11376), (18, 11376)]
+    rows = [{"ts": n * 60, "distance_mm": mm, "kcps": k, "trigger": 0} for n, (mm, k) in enumerate(seen)]
+    s = hydration.settle(rows, 680)
+    assert s["events"] == [] and s["last"]["ts"] == 0 and s["obstructed"]["ts"] == 480
+    dry = hydration.settle([*rows, {"ts": 600, "distance_mm": 66, "kcps": 776}], 680)
+    assert dry["events"] == [] and dry["obstructed"] is None and dry["last"]["ts"] == 600
+
+    m = Monitor(Store(":memory:"), 60, None)
+    m.choose("A")
+    m.store.add("tof", "A", rows)
+    assert m.level()["obstructed"] and m.level()["distance_mm"] == 64
+    assert m.confirm_refill()  # the user really did fill it
+    m.store.add("tof", "A", [{"ts": 600, "distance_mm": 18, "kcps": 11376, "trigger": 0}])
+    assert [e["kind"] for e in Diary(m.store).entries("A", 680)] == ["refill"]
+    assert not m.level()["obstructed"] and not m.confirm_refill()

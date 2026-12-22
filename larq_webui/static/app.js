@@ -228,7 +228,8 @@ function renderBottle() {
   const l = s.level, pct = l?.ml == null ? 0 : l.ml / s.size;
   set('level', !l ? '–' : l.ml == null ? 'Can’t tell' : `${num(l.ml)} ml`);
   set('level-sub', !l ? '' : l.blocked ? `Something was covering the sensor under the cap ${ago(l.ts)}. Wipe it dry and measure again.`
-    : l.ml == null ? `No water surface found ${ago(l.ts)}. It may be empty or tilted.` : `of ${s.size} ml, measured ${ago(l.ts)}`);
+    : l.ml == null ? `No water surface found ${ago(l.ts)}. It may be empty or tilted.` : `of ${s.size} ml, measured ${ago(l.ts)}${l.checking ? '. Possible refill, waiting for a second reading.' : ''}`);
+  $('refilled').hidden = !l?.obstructed;
   const m = s.motion, tilting = s.linked && m && m.angle != null && s.now - m.seen < 12;
   pour(big, pct, tilting && m.angle > 5 ? m.angle * (m.x < 0 ? -1 : 1) : 0);
   set('tilt', !tilting ? 'Not known' : (m.angle < 15 ? 'Upright' : m.angle < 60 ? 'Tilted' : m.angle < 120 ? 'Lying on its side' : 'Upside down') + (m.moving ? ', moving' : ''));
@@ -325,7 +326,8 @@ function render() {
     if (s.status === 'not_found') notes.push('Your bottle is out of reach. It may be asleep, too far away or connected to your phone. Tap it to wake it; the app keeps trying.');
     if (s.status === 'error') notes.push(`Bluetooth problem: ${s.error}. Trying again shortly.`);
     if (Math.abs(s.info.clock_offset || 0) > 300) notes.push('The bottle’s clock is wrong, so drink times may be off. Opening the LARQ phone app resets it.');
-    if (s.sensor_busy) notes.push(s.measuring ? 'The bottle hasn’t given a clear reading yet, so the level shown is the earlier one. Trying again shortly.' : 'The bottle couldn’t get a clear reading, so the level shown is the earlier one. Stand it upright, wipe under the cap if it’s wet, and try again.');
+    if (s.level?.obstructed) notes.push('Something is blocking the level sensor, so the level shown is the earlier one. Dry under the lid and measure again. If you just refilled the bottle, say so on the Bottle page.');
+    else if (s.sensor_busy) notes.push(s.measuring ? 'The bottle hasn’t given a clear reading yet, so the level shown is the earlier one. Trying again shortly.' : 'The bottle couldn’t get a clear reading, so the level shown is the earlier one. Stand it upright, wipe under the cap if it’s wet, and try again.');
   }
   if (s.bottle && s.diary.filter?.left === 0) notes.push('Time to replace the filter.');
   notice(notes.join(' '));
@@ -349,6 +351,7 @@ addEventListener('resize', () => { clearTimeout(sizing); sizing = setTimeout(() 
 $('week-back').onclick = () => day && show(shift(day.date, -7));
 $('week-next').onclick = () => { if (day) { const d = shift(day.date, 7); show(d > state.diary.date ? state.diary.date : d); } };
 $('measure').onclick = () => { $('measure').disabled = true; send('/api/measure'); };
+$('refilled').onclick = () => send('/api/refilled');
 $('live').onclick = () => send('/api/live', {on: !state.following});
 $('change').onclick = () => { location.hash = '#home'; send('/api/choose', {bottle: null}); };
 document.querySelectorAll('[data-uv]').forEach(b => b.onclick = () => { b.disabled = true; send('/api/uv', {mode: b.dataset.uv}); });
