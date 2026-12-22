@@ -8,16 +8,17 @@ PROFILES = {
     1000: {"curve": (-1.1e-6, 5.5211e-4, -0.08516349, -0.2839113, 1026.71212239), "max_mm": 250},
 }
 BLOCKED_MM = 8  # a full bottle reads about 15; closer means something is on the sensor
-# Water this close reflects strongly (kcps in the high hundreds or more). A weak echo from
-# there is a droplet or stray reflection. Skipping one loses nothing: the next good reading
-# still shows the full change.
-NEAR_MM, NEAR_KCPS = 60, 300
+# An echo fades with the square of the distance, so signal x distance^2 is comparable at any
+# level. On the bottle this was tuned on, real water gave 2.2 million or more and false
+# echoes (probably droplets under the cap) 0.46 million or less. Skipping a reading loses
+# little: the next good one still shows the full change.
+MIN_ECHO = 1_000_000
 DRINK_ML = 15   # smaller drops are sensor noise until they add up
 REFILL_ML = 100
 
 
 def trusted(reading: dict) -> bool:
-    return reading["distance_mm"] >= NEAR_MM or reading["kcps"] >= NEAR_KCPS
+    return reading["kcps"] * reading["distance_mm"] ** 2 >= MIN_ECHO
 
 
 def volume(distance_mm: int, size: int) -> float | None:

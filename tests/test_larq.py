@@ -77,7 +77,7 @@ def test_diary_combines_bottle_manual_and_corrections():
     store = Store(":memory:")
     diary = Diary(store)
     t = noon()
-    store.add("tof", "A", [{"ts": t + n, "trigger": 4, "distance_mm": mm, "kcps": 500}
+    store.add("tof", "A", [{"ts": t + n, "trigger": 4, "distance_mm": mm, "kcps": 2000}
                            for n, mm in ((0, 40), (60, 100), (120, 160))])
     first_drink, second = [e for e in diary.entries("A", 680)]
     manual = store.add_drink(t + 90, 250)
@@ -207,7 +207,7 @@ def test_never_connects_to_an_unchosen_bottle(monkeypatch):
 
 def test_measurement_survives_busy_sensor(monkeypatch):
     from larq_webui import monitor as server
-    outcomes = [p.ProtocolError("CapTofState: FAIL"), {1: [bytes.fromhex("0d1e00000015a4010000")]}]
+    outcomes = [p.ProtocolError("CapTofState: FAIL"), {1: [bytes.fromhex("0d1e0000001588130000")]}]
 
     class Fake:
         name = "LARQ_a"
@@ -415,6 +415,14 @@ def test_a_vanished_bottle_times_out_instead_of_hanging():
 def test_tilt(xyz, angle):
     vector = b"".join(bytes([n << 3 | 5]) + struct.pack("<f", v) for n, v in enumerate(xyz, 1))
     assert p.parse_tilt({1: [vector]})["angle"] == angle
+
+
+def test_echo_must_be_strong_enough_for_its_distance():
+    """Real readings. 21 mm at signal 1040 looked like a 162 ml refill."""
+    real = [(212, 422), (24, 4672), (45, 1240), (51, 846), (63, 741), (66, 776)]
+    false = [(15, 139), (18, 190), (21, 1040), (40, 195), (53, 45), (18, 8)]
+    assert all(hydration.trusted({"distance_mm": d, "kcps": k}) for d, k in real)
+    assert not any(hydration.trusted({"distance_mm": d, "kcps": k}) for d, k in false)
 
 
 def test_weak_echoes_near_the_sensor_are_ignored():
