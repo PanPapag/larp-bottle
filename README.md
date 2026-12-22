@@ -85,8 +85,9 @@ claude mcp add --scope user larp-bottle -- "$PWD/.venv/bin/larp-mcp"
 Then open a new session. The dashboard must be running. If you move this folder, run
 `claude mcp remove --scope user larp-bottle` and add it again.
 
-It can read the status, drinks, daily totals and logs, log a drink, take a measurement and stop a UV
-cycle. It has no tool for starting UV, deleting drinks or changing settings. That limits these tools
+It can read the status, drinks, daily totals and logs, log a drink, take a measurement, and start or
+stop a UV cycle. To start one, the agent must first get your word that the cap is closed; the
+dashboard then checks the cap sensor too. It has no tool for deleting drinks or changing settings. That limits these tools
 only: an agent with access to your terminal could still call the dashboard's API itself.
 
 What the agent reads is sent to whichever AI model it uses.

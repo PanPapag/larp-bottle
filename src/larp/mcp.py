@@ -1,8 +1,8 @@
-"""MCP server: lets an agent on this computer read the dashboard and log drinks.
+"""MCP server: lets an agent on this computer read the dashboard, log drinks and run UV cleaning.
 
 Speaks MCP over stdin/stdout, so nothing here may print. It goes through the dashboard's API and
-never touches Bluetooth itself: the bottle answers one program at a time. Starting UV is left out
-on purpose, because the light can harm eyes and skin if the cap is open.
+never touches Bluetooth itself: the bottle answers one program at a time. UV light can harm eyes and skin,
+so a start needs the user's word that the cap is closed, on top of the dashboard's own cap check.
 """
 
 import argparse
@@ -10,7 +10,7 @@ import asyncio
 import re
 import time
 from datetime import date, datetime
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import aiohttp
 from mcp.server import MCPServer
@@ -21,6 +21,7 @@ from pydantic import Field
 READ = ToolAnnotations(read_only_hint=True, open_world_hint=False)
 WRITE = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=False, open_world_hint=False)
 STOP = ToolAnnotations(read_only_hint=False, destructive_hint=False, idempotent_hint=True, open_world_hint=False)
+START = ToolAnnotations(read_only_hint=False, destructive_hint=True, idempotent_hint=False, open_world_hint=False)
 UV_MODES = {"standard": "normal", "adventure": "adventure", "maintenance": "quick"}
 
 
@@ -34,6 +35,16 @@ def water(state: dict) -> dict | None:
         return None
     return {"ml": level["ml"], "bottle_size_ml": state["size"], "measured_at": local(level["ts"]),
             "minutes_ago": max(0, round((state["now"] - level["ts"]) / 60))}
+
+
+def cycle(state: dict) -> dict | None:
+    """The UV cycle under way, whether it was started from here or on the bottle."""
+    job = state["purifier"]
+    if job and job["mode"] != "stop" and job["phase"] in ("waiting", "running"):
+        return {"mode": UV_MODES[job["mode"]], "phase": "starting" if job["phase"] == "waiting" else "running",
+                "seconds": round(state["now"] - job["started"]) if job["started"] else None}
+    lit = {"uv_normal": "normal", "uv_adventure": "adventure", "uv_maintenance": "quick"}.get(state["info"].get("state"))
+    return {"mode": lit, "phase": "running", "seconds": None} if lit and state["linked"] else None
 
 
 def warnings(state: dict) -> list[str]:
@@ -79,7 +90,8 @@ def make_mcp(url: str, wait: float = 60, every: float = 1) -> MCPServer:
     """The tools, talking to the dashboard at `url`. Slow tools wait `wait` seconds at most."""
     mcp = MCPServer("LARP bottle", instructions=(
         "A smart water bottle that counts what its owner drinks from it. Amounts are ml, times are local, and "
-        "volumes are estimates. Pass on any warnings. UV cleaning can be stopped here but not started."))
+        "volumes are estimates. Pass on any warnings. UV light can harm eyes and skin: start it only when the user "
+        "asks, and only after they say the cap is on and closed."))
 
     async def call(method: str, path: str, **options) -> Any:
         try:
@@ -124,7 +136,7 @@ def make_mcp(url: str, wait: float = 60, every: float = 1) -> MCPServer:
                                   "filtered_litres": round(fitted["ml"] / 1000, 1),
                                   "installed_at": local(fitted["installed"])},
             "last_uv_clean": {"at": local(cleans[-1]["ts"]), "mode": UV_MODES[cleans[-1]["mode"]]} if cleans else None,
-            "connected_live": s["linked"], "last_sync": local(s["synced_at"]),
+            "uv_now": cycle(s), "connected_live": s["linked"], "last_sync": local(s["synced_at"]),
         }
 
     @mcp.tool(title="Drinks on one day", annotations=READ)
@@ -183,6 +195,37 @@ def make_mcp(url: str, wait: float = 60, every: float = 1) -> MCPServer:
             if s["cap"] and not s["cap"]["closed"]:
                 result["note"] += " The cap is open: close it and try again."
         return result
+
+    @mcp.tool(title="Start UV cleaning", annotations=START)
+    async def start_uv(
+        mode: Annotated[Literal["normal", "adventure", "quick"], Field(description=(
+            "normal: tap water, about 1 min. adventure: clear water you trust less, about 3 min. quick: short upkeep cycle."))],
+        user_confirmed_cap_closed: Annotated[bool, Field(description=(
+            "True only if the user has said, for this cycle, that the cap is on and closed. Never assume it: ask."))],
+    ) -> dict[str, Any]:
+        """Switch on the UV light to clean the bottle and its water.
+
+        UV-C light harms eyes and skin, so only do this when the user asks for it. The cap must stay on and
+        closed until it ends. No mode makes murky water safe. Returns once the light is on; get_status shows
+        when it is over, and stop_uv ends it early.
+        """
+        if not user_confirmed_cap_closed:
+            raise ToolError("Nothing was started. Ask the user to put the cap on, close it, and say so.")
+        s = await ready()
+        if cycle(s):
+            raise ToolError("A UV cycle is already under way, so nothing new was started.")
+        await call("POST", "/api/uv", json={"mode": next(k for k, v in UV_MODES.items() if v == mode)})
+        try:
+            s = await until(lambda s: s["purifier"] and s["purifier"]["phase"] != "waiting")
+        except BaseException:  # lost sight of it, or the user gave up: don't let it start later
+            await asyncio.shield(call("POST", "/api/uv", json={"mode": "stop"}))
+            raise
+        if not s:
+            await call("POST", "/api/uv", json={"mode": "stop"})
+            raise ToolError("The bottle didn't confirm in time, so the start was cancelled. Keep the cap closed and check its light.")
+        if s["purifier"]["phase"] != "running":
+            raise ToolError(f"UV is not running: {s['purifier']['message']}")
+        return {"started": True, "mode": mode, "reminder": "Keep the cap on and closed until it finishes."}
 
     @mcp.tool(title="Stop UV cleaning", annotations=STOP)
     async def stop_uv() -> dict[str, Any]:

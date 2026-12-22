@@ -526,7 +526,7 @@ def reading(ts, mm, kcps=None):
 def test_mcp_reads_and_logs_drinks():
     async def check(c, m):
         tools = {t.name: t for t in (await c.list_tools()).tools}
-        assert set(tools) == {"get_status", "get_day", "get_trend", "get_logs", "add_drink", "measure_level", "stop_uv"}
+        assert set(tools) == {"get_status", "get_day", "get_trend", "get_logs", "add_drink", "measure_level", "start_uv", "stop_uv"}
         assert {n for n, t in tools.items() if t.annotations.read_only_hint} == {"get_status", "get_day", "get_trend", "get_logs"}
         assert not tools["stop_uv"].input_schema.get("properties")  # nothing to pass a UV mode through
 
@@ -590,7 +590,7 @@ def test_mcp_measures(outcome, measured, says):
     with_mcp(check)
 
 
-def test_mcp_only_ever_stops_uv():
+def test_mcp_stops_uv():
     async def check(c, m):
         sent = []
 
@@ -605,6 +605,43 @@ def test_mcp_only_ever_stops_uv():
         m.request_uv = lambda mode: request(mode, "failed")
         r = await c.call_tool("stop_uv", {})
         assert r.is_error and "Not confirmed" in r.content[0].text
+    with_mcp(check)
+
+
+def test_mcp_starts_uv_only_with_the_cap_confirmed():
+    async def check(c, m):
+        sent, phase = [], "running"
+        real = m.request_uv
+
+        def request(mode):
+            sent.append(mode)
+            done = real(mode)
+            if mode != "stop":
+                m.uv.update(phase=phase, started=time.time() if phase == "running" else None,
+                            message="The cap is open, so nothing was started." if phase == "failed" else None)
+            return done
+        m.request_uv = request
+
+        async def start(mode="normal", sure=True):
+            r = await c.call_tool("start_uv", {"mode": mode, "user_confirmed_cap_closed": sure})
+            return r.structured_content if not r.is_error else r.content[0].text
+
+        assert (await c.call_tool("start_uv", {"mode": "normal"})).is_error  # the confirmation can't be left out
+        assert "Ask the user" in await start(sure=False)
+        assert "Input should be" in await start("stop")
+        assert sent == []
+        for mode, wire in (("normal", "standard"), ("adventure", "adventure"), ("quick", "maintenance")):
+            m.uv = None
+            assert (await start(mode))["started"] and sent.pop() == wire
+        status = (await c.call_tool("get_status", {})).structured_content
+        assert status["uv_now"]["mode"] == "quick" and status["uv_now"]["phase"] == "running"
+        assert "already" in await start() and sent == []
+        m.uv, phase = None, "failed"
+        assert "cap is open" in await start()
+        m.uv, phase = None, "waiting"
+        sent.clear()
+        assert "cancelled" in await start()
+        assert sent == ["standard", "stop"] and m.uv["stop"]  # it can't fire later
     with_mcp(check)
 
 
