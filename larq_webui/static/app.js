@@ -262,7 +262,7 @@ function renderBottle() {
 // Filter
 function renderFilter() {
   const f = state.diary.filter;
-  $('filter').hidden = $('filter-remove').hidden = !f;
+  $('filter').hidden = !f;
   $('filter-none').hidden = !!f;
   if (!f) return;
   const age = state.now - f.installed, hours = Math.floor(age / 3600);
@@ -274,20 +274,6 @@ function renderFilter() {
   set('filter-kind', f.kind === 'advanced' ? 'Advanced' : 'Essential');
   set('filter-date', `Installed ${new Date(f.installed * 1000).toLocaleDateString('en-US', {month: 'short', day: 'numeric'})}`);
 }
-$('filter-new').onclick = () => {
-  const now = new Date();
-  $('filter-when').value = $('filter-when').max = `${iso(now)}T${now.toTimeString().slice(0, 5)}`;
-  set('filter-error', '');
-  $('filter-dialog').showModal();
-};
-$('filter-remove').onclick = () => $('remove-dialog').showModal();
-document.querySelectorAll('[data-close]').forEach(b => b.onclick = () => b.closest('dialog').close());
-$('filter-form').onsubmit = async e => {
-  e.preventDefault();
-  if (await send('/api/filter', {kind: $('filter-type').value, installed: new Date($('filter-when').value).getTime() / 1000})) $('filter-dialog').close();
-  else set('filter-error', 'Couldn’t save it. Is the server running?');
-};
-$('remove-form').onsubmit = async e => { e.preventDefault(); if (await send('/api/filter', {kind: null})) $('remove-dialog').close(); };
 
 // Logs
 let logTop = 0, logEnd;
