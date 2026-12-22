@@ -39,17 +39,25 @@ class Bottle:
                 pass
         return found
 
+    # macOS can leave any of these calls waiting forever when the bottle goes away or the
+    # computer sleeps, so every one has a time limit.
     async def __aenter__(self):
-        await self._client.connect()
         try:
-            await self._client.start_notify(p.NUS_TX, self._received)
+            await asyncio.wait_for(self._client.connect(), 20)
+            await asyncio.wait_for(self._client.start_notify(p.NUS_TX, self._received), 10)
         except BaseException:
-            await self._client.disconnect()
+            await self._close()
             raise
         return self
 
     async def __aexit__(self, *_):
-        await self._client.disconnect()
+        await self._close()
+
+    async def _close(self):
+        try:
+            await asyncio.wait_for(self._client.disconnect(), 5)
+        except Exception:
+            pass  # already gone
 
     def _received(self, _, data: bytearray):
         if not self._waiting:
@@ -71,9 +79,10 @@ class Bottle:
             self._buffer = b""
             self._waiting = (request_id, name, future)
             try:
-                await self._client.write_gatt_char(
-                    p.NUS_RX, p.request(request_id, name, body), response=True)
-                _, code, _, fields = await asyncio.wait_for(future, timeout)
+                async with asyncio.timeout(timeout):
+                    await self._client.write_gatt_char(
+                        p.NUS_RX, p.request(request_id, name, body), response=True)
+                    _, code, _, fields = await future
             finally:
                 self._waiting = None
             if code != "SUCCESS":
@@ -81,4 +90,4 @@ class Bottle:
             return fields
 
     async def battery(self) -> int:
-        return (await self._client.read_gatt_char(p.BATTERY))[0]
+        return (await asyncio.wait_for(self._client.read_gatt_char(p.BATTERY), 6))[0]

@@ -309,3 +309,20 @@ def test_live_mode_collects_the_level_after_the_cap_closes(monkeypatch):
         assert [e["closed"] for e in m.cap_log] == [False, True]
         assert m.snapshot()["level"]["distance_mm"] == 100
     asyncio.run(go())
+
+
+def test_a_vanished_bottle_times_out_instead_of_hanging():
+    from larq_webui.bottle import Bottle
+
+    class Gone:
+        async def write_gatt_char(self, *_, **__): await asyncio.Event().wait()
+
+    async def go():
+        b = Bottle("00000000-0000-0000-0000-000000000000", "LARQ_a")
+        b._client = Gone()
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(b.get("CapUiState", timeout=0.05), 2)
+        assert b._waiting is None and not b._lock.locked()
+    start = time.time()
+    asyncio.run(go())
+    assert time.time() - start < 1

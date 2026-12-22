@@ -139,6 +139,7 @@ function render() {
   $('change').title = `Connected to ${s.bottle}`;
   set('status', {starting: 'Starting…', searching: `Looking for the bottle… ${seen}`, syncing: `Reading the bottle… ${seen}`,
     ok: seen, not_found: `Bottle not found. ${seen}`, error: `Connection failed. ${seen}`}[s.status]);
+  if (s.following) set('status', s.linked ? `● Connected live. ${seen}` : `○ Not connected, retrying… ${seen}`);
   $('measure').disabled = busy || s.measuring;
   set('measure', s.measuring || busy ? 'Working…' : 'Measure now');
 
@@ -175,9 +176,9 @@ function render() {
   set('uv', u ? ago(u.ts) : '–');
   set('uv-sub', u ? `${u.mode[0].toUpperCase() + u.mode.slice(1)} cycle, ${uv.filter(v => v.ts > s.now - 86400).length} in 24 h` : 'None in 7 days');
 
-  const c = s.cap, fresh = c && s.now - c.seen < 5;
+  const c = s.cap, fresh = c && s.now - c.seen < 8 && (s.linked || !s.following);
   set('cap', !c || (s.following && !fresh) ? 'Not known yet' : c.closed ? '● Closed' : '○ Open');
-  set('cap-sub', s.following ? (fresh ? `Live. Sensors: magnet ${c.closed ? 1 : 0}, bottle ${c.bottle.value}${c.bottle.on ? ' (on)' : ''}, sip ${c.sip.value}${c.sip.on ? ' (on)' : ''}` : 'Connecting to the bottle…')
+  set('cap-sub', s.following ? (fresh ? `Live. Sensors: magnet ${c.closed ? 1 : 0}, bottle ${c.bottle.value}${c.bottle.on ? ' (on)' : ''}, sip ${c.sip.value}${c.sip.on ? ' (on)' : ''}` : 'Not connected. Looking for the bottle…')
     : c ? `Checked ${ago(c.seen)}. Go live to follow it in real time.` : 'Go live to follow it in real time.');
   set('live', s.following ? 'Stop live' : 'Go live');
   $('live').setAttribute('aria-pressed', s.following);

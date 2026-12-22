@@ -31,6 +31,7 @@ class Monitor:
     def __init__(self, store: Store, interval: int, size: int | None):
         self.store, self.interval, self.forced_size = store, interval, size
         self.wake = asyncio.Event()
+        self.linked = False  # live mode has a working connection right now
         self.following = False  # live mode: stay connected and watch the cap
         self.found: dict[str, tuple[int, float]] = {}  # name: signal, last seen
         self._reset(store.chosen())
@@ -170,6 +171,7 @@ class Monitor:
                     await self.read_all(b, target)
                     self.due = min(self.due, time.time() + (10 if self.measure else self.interval))
                 await self.check_cap(b)
+                self.linked = True
                 if self.cap_log and self.cap_log[-1] is not last:
                     last = self.cap_log[-1]
                     # The bottle logs a level shortly after the cap moves; collect it.
@@ -179,6 +181,7 @@ class Monitor:
                     await self.pull(b, "tof", "CapTofLog", p.parse_tof_log)
                     self.synced_at = time.time()
                 await asyncio.sleep(0.1)
+        self.linked = False
 
     async def run(self):
         while True:
@@ -198,6 +201,7 @@ class Monitor:
             except Exception as e:
                 if target != self.bottle_id:
                     continue
+                self.linked = False
                 self.measure = max(0, self.measure - 1)
                 self.status = "error"
                 self.error = str(e) or type(e).__name__
@@ -297,7 +301,7 @@ class Monitor:
             "now": now, "status": self.status, "error": self.error, "synced_at": self.synced_at,
             "found": [{"name": n, "signal": r} for n, (r, _) in sorted(self.found.items(), key=lambda x: -x[1][0])],
             "measuring": bool(self.measure), "sensor_busy": self.sensor_busy, "purifier": self.uv,
-            "following": self.following, "cap": self.cap, "cap_log": list(self.cap_log), "bottle": self.bottle_id, "size": size, "info": self.info,
+            "following": self.following, "linked": self.linked, "cap": self.cap, "cap_log": list(self.cap_log), "bottle": self.bottle_id, "size": size, "info": self.info,
             "level": level, "history": history, "daily": hydration.daily(evts, now),
             "events": evts[-60:], "uv": uv,
         }
