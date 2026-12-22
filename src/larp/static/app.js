@@ -341,7 +341,7 @@ function render() {
   }
 }
 async function refresh() {
-  try { state = await get('/api/state'); } catch { notice('The dashboard server isn’t running. Start it with ./larq start in the project folder.'); return; }
+  try { state = await get('/api/state'); } catch { notice('The dashboard server isn’t running. Start it with ./larp start in the project folder.'); return; }
   render();
 }
 

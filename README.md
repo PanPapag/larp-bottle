@@ -4,8 +4,8 @@ A local dashboard for a LARQ smart bottle (the caps that advertise as `LARQ_…`
 One Python server with a web page, a database and logs. No account or cloud.
 
 ```sh
-./larq start      # run in the background, then open http://localhost:8737
-./larq status     # also: stop, restart, logs
+./larp start      # run in the background, then open http://localhost:8737
+./larp status     # also: stop, restart, logs
 uv run pytest
 ```
 

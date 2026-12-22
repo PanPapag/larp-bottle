@@ -189,7 +189,7 @@ def main():
     ap.add_argument("--port", type=int, default=8737)
     ap.add_argument("--interval", type=int, default=120, help="seconds between syncs")
     ap.add_argument("--size", type=int, choices=sorted(hydration.PROFILES), help="override the bottle size in ml")
-    ap.add_argument("--data", type=Path, default=ROOT.parent / "data", help="folder for the database and log file")
+    ap.add_argument("--data", type=Path, default=ROOT.parents[1] / "data", help="folder for the database and log file")
     args = ap.parse_args()
     store = Store(args.data / "larq.db")
     line = logging.Formatter("%(asctime)s %(levelname)-7s %(message)s", "%Y-%m-%d %H:%M:%S")

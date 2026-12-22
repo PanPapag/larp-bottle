@@ -1,5 +1,5 @@
 #!/bin/sh
-# Run the dashboard in the background: ./larq start | stop | restart | status | logs
+# Run the dashboard in the background: ./larp start | stop | restart | status | logs
 cd "$(dirname "$0")" || exit 1
 PORT=8737
 pid() { for p in $(lsof -tiTCP:$PORT -sTCP:LISTEN 2>/dev/null); do ps -o command= -p "$p" | grep -q larp-bottle && echo "$p"; done; }
