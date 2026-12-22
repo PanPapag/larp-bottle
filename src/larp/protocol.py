@@ -1,4 +1,4 @@
-"""Wire format of the LARQ cap: bare protobuf messages over the Nordic UART Service.
+"""Wire format of the LARP cap: bare protobuf messages over the Nordic UART Service.
 
 Request  { fixed32 id = 1; Any body = 2 }
 Response { fixed32 id = 1; enum code = 2; Any body = 3 }

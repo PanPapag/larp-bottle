@@ -146,7 +146,7 @@ def test_web_api():
             for path in ("/api/day?date=x", "/api/day?date=0001-01-01"):
                 assert (await c.get(path)).status == 400
             assert (await c.post("/api/uv", json={"mode": ["stop"]})).status == 400
-            assert (await c.post("/api/choose", json={"bottle": "LARQ_x"})).status == 400
+            assert (await c.post("/api/choose", json={"bottle": "LARP_x"})).status == 400
             assert (await c.post("/api/measure", headers={"Origin": "http://evil.com"})).status == 403
             assert (await c.get("/api/state", headers={"Host": "evil.com"})).status == 403
     asyncio.run(go())
@@ -156,7 +156,7 @@ def test_pull_pages_through_log_and_resumes():
     log = [{"ts": t, "trigger": 4, "distance_mm": 100, "kcps": 400} for t in range(1, 13)]
 
     class FakeBottle:
-        name = "LARQ_test"
+        name = "LARP_test"
         calls = 0
 
         async def get(self, name, body):
@@ -172,7 +172,7 @@ def test_pull_pages_through_log_and_resumes():
         log.append({"ts": 20, "trigger": 4, "distance_mm": 150, "kcps": 400})
         await m.pull(b, "tof", "CapTofLog", p.parse_tof_log)
         assert b.calls == 4
-        assert [r["ts"] for r in m.store.rows("tof", "LARQ_test")] == [*range(1, 13), 20]
+        assert [r["ts"] for r in m.store.rows("tof", "LARP_test")] == [*range(1, 13), 20]
     asyncio.run(go())
 
 
@@ -187,21 +187,21 @@ def test_never_connects_to_an_unchosen_bottle(monkeypatch):
 
         @staticmethod
         async def scan(want=None, timeout=0):
-            return {"LARQ_a": (object(), -80), "LARQ_b": (object(), -40)}
+            return {"LARP_a": (object(), -80), "LARP_b": (object(), -40)}
     monkeypatch.setattr(server, "Bottle", Fake)
 
     async def go():
         m = Monitor(Store(":memory:"), 60, None)
         await m.sync(None)
         assert m.status == "choose" and not connected
-        assert [f["name"] for f in m.snapshot()["found"]] == ["LARQ_b", "LARQ_a"]
-        m.choose("LARQ_missing")
-        await m.sync("LARQ_missing")
+        assert [f["name"] for f in m.snapshot()["found"]] == ["LARP_b", "LARP_a"]
+        m.choose("LARP_missing")
+        await m.sync("LARP_missing")
         assert m.status == "not_found" and not connected
-        m.choose("LARQ_b")
+        m.choose("LARP_b")
         with pytest.raises(RuntimeError):
-            await m.sync("LARQ_b")
-        assert connected == ["LARQ_b"] and m.store.chosen() == "LARQ_b"
+            await m.sync("LARP_b")
+        assert connected == ["LARP_b"] and m.store.chosen() == "LARP_b"
     asyncio.run(go())
 
 
@@ -212,7 +212,7 @@ def test_measurement_survives_busy_sensor(monkeypatch):
     lid = {"closed": True}
 
     class Fake:
-        name = "LARQ_a"
+        name = "LARP_a"
 
         def __init__(self, *_): pass
         async def __aenter__(self): return self
@@ -220,7 +220,7 @@ def test_measurement_survives_busy_sensor(monkeypatch):
         async def battery(self): return 60
 
         @staticmethod
-        async def scan(want=None, timeout=0): return {"LARQ_a": (object(), -40)}
+        async def scan(want=None, timeout=0): return {"LARP_a": (object(), -40)}
 
         async def get(self, name, body=b"", timeout=6):
             if name == "CapTofState":
@@ -235,16 +235,16 @@ def test_measurement_survives_busy_sensor(monkeypatch):
 
     async def go():
         m = Monitor(Store(":memory:"), 60, None)
-        m.choose("LARQ_a")
+        m.choose("LARP_a")
         m.request_measure()
-        await m.sync("LARQ_a")
+        await m.sync("LARP_a")
         assert m.status == "ok" and m.snapshot()["measuring"] and m.sensor_busy
-        await m.sync("LARQ_a")
+        await m.sync("LARP_a")
         assert not m.snapshot()["measuring"] and not m.sensor_busy
         assert m.snapshot()["level"]["distance_mm"] == 30
         lid["closed"] = False
         m.request_measure()
-        await m.sync("LARQ_a")  # outcomes is empty, so measuring here would fail
+        await m.sync("LARP_a")  # outcomes is empty, so measuring here would fail
         assert m.status == "ok" and m.snapshot()["measuring"]
     asyncio.run(go())
 
@@ -253,7 +253,7 @@ def test_replies_meant_for_other_programs_are_ignored():
     from larp.bottle import Bottle
 
     async def go():
-        b = Bottle("00000000-0000-0000-0000-000000000000", "LARQ_a")
+        b = Bottle("00000000-0000-0000-0000-000000000000", "LARP_a")
         future = asyncio.get_running_loop().create_future()
         b._waiting = (7, "CapTofState", future)
         settings = field(1, bytes.fromhex("08021550460000"))
@@ -273,7 +273,7 @@ def uv_bottle(states, sent, refuse=False, nearby=True, halls=None):
         async def __aexit__(self, *_): pass
 
         @staticmethod
-        async def scan(want=None, timeout=0): return {"LARQ_a": (object(), -40)} if nearby else {}
+        async def scan(want=None, timeout=0): return {"LARP_a": (object(), -40)} if nearby else {}
 
         async def get(self, name, body=b"", timeout=6):
             if name == "CapUvActivate":
@@ -308,10 +308,10 @@ def test_purify(monkeypatch, states, options, age, sent, phase):
 
     async def go():
         m = Monitor(Store(":memory:"), 60, None)
-        m.choose("LARQ_a")
+        m.choose("LARP_a")
         assert m.request_uv("standard") and not m.request_uv("adventure")
         m.uv["asked"] -= age
-        await m.purify("LARQ_a", m.uv)
+        await m.purify("LARP_a", m.uv)
         assert actual == sent and m.uv["phase"] == phase and m.uv["message"]
     asyncio.run(go())
 
@@ -323,13 +323,13 @@ def test_purify_can_be_stopped_or_cancelled(monkeypatch):
 
     async def go():
         m = Monitor(Store(":memory:"), 60, None)
-        m.choose("LARQ_a")
+        m.choose("LARP_a")
         m.request_uv("adventure")
         m.request_uv("stop")
-        await m.purify("LARQ_a", m.uv)
+        await m.purify("LARP_a", m.uv)
         assert sent == []  # cancelled before it was sent
         m.request_uv("adventure")
-        task = asyncio.create_task(m.purify("LARQ_a", m.uv))
+        task = asyncio.create_task(m.purify("LARP_a", m.uv))
         await asyncio.sleep(0.05)
         assert m.uv["phase"] == "running"
         m.request_uv("stop")
@@ -372,14 +372,14 @@ def test_live_mode_collects_the_level_after_the_cap_closes(monkeypatch):
     monkeypatch.setattr(server.asyncio, "sleep", tick)
 
     class Fake:
-        name = "LARQ_a"
+        name = "LARP_a"
         def __init__(self, *_): pass
         async def __aenter__(self): return self
         async def __aexit__(self, *_): pass
         async def battery(self): return 60
 
         @staticmethod
-        async def scan(want=None, timeout=0): return {"LARQ_a": (object(), -40)}
+        async def scan(want=None, timeout=0): return {"LARP_a": (object(), -40)}
 
         async def get(self, name, body=b"", timeout=6):
             if name == "CapHallEffectSensorState":
@@ -393,9 +393,9 @@ def test_live_mode_collects_the_level_after_the_cap_closes(monkeypatch):
     m = Monitor(Store(":memory:"), 9999, None)
 
     async def go():
-        m.choose("LARQ_a")
+        m.choose("LARP_a")
         m.set_following(True)
-        await asyncio.wait_for(m.follow("LARQ_a"), 5)
+        await asyncio.wait_for(m.follow("LARP_a"), 5)
         assert [e["closed"] for e in m.cap_log] == [False, True]
         assert m.snapshot()["level"]["distance_mm"] == 100
     asyncio.run(go())
@@ -408,7 +408,7 @@ def test_a_vanished_bottle_times_out_instead_of_hanging():
         async def write_gatt_char(self, *_, **__): await asyncio.Event().wait()
 
     async def go():
-        b = Bottle("00000000-0000-0000-0000-000000000000", "LARQ_a")
+        b = Bottle("00000000-0000-0000-0000-000000000000", "LARP_a")
         b._client = Gone()
         with pytest.raises(TimeoutError):
             await asyncio.wait_for(b.get("CapUiState", timeout=0.05), 2)

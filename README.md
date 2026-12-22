@@ -1,6 +1,6 @@
 # LARP bottle
 
-A local web dashboard for a LARQ smart bottle, over Bluetooth. It tracks what you drink, shows the
+A local web dashboard for a LARP smart bottle, over Bluetooth. It tracks what you drink, shows the
 bottle live and runs the UV purifier. One Python server with a web page, a database and logs: no
 account, no cloud, and the page only opens on your own computer.
 
@@ -15,7 +15,7 @@ cd larp-bottle
 ./larp start
 ```
 
-Then open http://localhost:8737. The first time, it lists the LARQ bottles nearby and asks which is
+Then open http://localhost:8737. The first time, it lists the LARP bottles nearby and asks which is
 yours. It only ever connects to that one.
 
 On macOS the terminal needs Bluetooth permission: System Settings > Privacy & Security > Bluetooth.
@@ -58,7 +58,7 @@ meanwhile, and the bottle uses more battery.
 
 ### Filter
 
-Filter life follows LARQ's ratings: 94 litres (Essential) or 151 litres (Advanced), or 2 months,
+Filter life follows the maker's ratings: 94 litres (Essential) or 151 litres (Advanced), or 2 months,
 whichever comes first. Only drinks measured by the bottle count. There is no button for a new filter
 yet, so record one with:
 
@@ -85,7 +85,7 @@ level. The curves were not calibrated with a filter fitted.
 
 ## Your data
 
-Everything is in `data/`, which git ignores: the SQLite database `larq.db` and the server log. Back
+Everything is in `data/`, which git ignores: the SQLite database `larp.db` and the server log. Back
 that folder up yourself, with the server stopped.
 
 ## Code

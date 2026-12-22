@@ -9,7 +9,7 @@ from . import hydration, protocol as p
 from .bottle import Bottle
 from .store import Store
 
-log = logging.getLogger("larq")
+log = logging.getLogger("larp")
 # The bottle advertises in bursts that can be 10-20 s apart, so searches need to be patient.
 SEARCH = 30
 UV_EXPIRES = 45  # seconds after the click when an undelivered UV request is dropped

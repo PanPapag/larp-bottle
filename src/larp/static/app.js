@@ -325,7 +325,7 @@ function render() {
   if (s.bottle) {
     if (s.status === 'not_found') notes.push('Your bottle is out of reach. It may be asleep, too far away or connected to your phone. Tap it to wake it; the app keeps trying.');
     if (s.status === 'error') notes.push(`Bluetooth problem: ${s.error}. Trying again shortly.`);
-    if (Math.abs(s.info.clock_offset || 0) > 300) notes.push('The bottle’s clock is wrong, so drink times may be off. Opening the LARQ phone app resets it.');
+    if (Math.abs(s.info.clock_offset || 0) > 300) notes.push('The bottle’s clock is wrong, so drink times may be off. Opening the phone app resets it.');
     if (s.level?.obstructed) notes.push('Something is blocking the level sensor, so the level shown is the earlier one. Dry under the lid and measure again. If you just refilled the bottle, say so on the Bottle page.');
     else if (s.sensor_busy) notes.push(s.measuring ? 'The bottle hasn’t given a clear reading yet, so the level shown is the earlier one. Trying again shortly.' : 'The bottle couldn’t get a clear reading, so the level shown is the earlier one. Stand it upright, wipe under the cap if it’s wet, and try again.');
   }

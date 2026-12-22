@@ -8,7 +8,7 @@ from . import hydration
 from .store import Store
 
 DEFAULT_GOAL = 2000
-# LARQ's ratings: replace after this many litres or two months, whichever comes first.
+# The maker's ratings: replace after this many litres or two months, whichever comes first.
 FILTERS = {"essential": {"litres": 94, "days": 60}, "advanced": {"litres": 151, "days": 60}}
 
 

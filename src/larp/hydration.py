@@ -1,7 +1,7 @@
 """Turn raw distance readings (cap to water surface, mm) into volumes and drinks."""
 
 # Volume in ml = polynomial in distance, highest power first; readings at or past
-# `max_mm` mean the sensor found no water surface. Curves are the LARQ app's, as
+# `max_mm` mean the sensor found no water surface. Curves are the phone app's, as
 # reported by github.com/albi005/bottle.
 PROFILES = {
     680: {"curve": (-1.19e-6, 5.0264e-4, -0.06522747, -0.81937241, 715.15212206), "max_mm": 215},

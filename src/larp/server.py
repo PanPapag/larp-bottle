@@ -15,7 +15,7 @@ from .diary import FILTERS, Diary
 from .monitor import Monitor
 from .store import DatabaseLog, Store
 
-log = logging.getLogger("larq")
+log = logging.getLogger("larp")
 ROOT = Path(__file__).parent
 
 
@@ -85,7 +85,7 @@ def make_app(monitor: Monitor, port: int) -> web.Application:
     @routes.get("/api/export.csv")
     async def export(_):
         return web.Response(text=diary.export(*which()), content_type="text/csv", headers={
-            "Content-Disposition": 'attachment; filename="larq-drinks.csv"'})
+            "Content-Disposition": 'attachment; filename="larp-drinks.csv"'})
 
     @routes.post("/api/drinks")
     async def add_drink(request):
@@ -191,7 +191,7 @@ def main():
     ap.add_argument("--size", type=int, choices=sorted(hydration.PROFILES), help="override the bottle size in ml")
     ap.add_argument("--data", type=Path, default=ROOT.parents[1] / "data", help="folder for the database and log file")
     args = ap.parse_args()
-    store = Store(args.data / "larq.db")
+    store = Store(args.data / "larp.db")
     line = logging.Formatter("%(asctime)s %(levelname)-7s %(message)s", "%Y-%m-%d %H:%M:%S")
     outputs = [logging.StreamHandler(), RotatingFileHandler(args.data / "server.log", maxBytes=2_000_000, backupCount=3)]
     for handler in outputs:

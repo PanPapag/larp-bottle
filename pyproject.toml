@@ -1,7 +1,7 @@
 [project]
 name = "larp-bottle"
 version = "0.1.0"
-description = "Local web dashboard for a LARQ smart bottle, over Bluetooth"
+description = "Local web dashboard for a LARP smart bottle, over Bluetooth"
 requires-python = ">=3.11"
 dependencies = ["aiohttp>=3.10", "bleak>=1.0"]
 

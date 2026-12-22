@@ -27,7 +27,7 @@ class Bottle:
 
         def advert(device, data):
             name = data.local_name or device.name or ""
-            if name.upper().startswith("LARQ_"):
+            if name.upper().startswith("LARQ_"):  # the name the bottle itself broadcasts
                 found[name] = (device, data.rssi)
                 if name == want:
                     seen.set()
