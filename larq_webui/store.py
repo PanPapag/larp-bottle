@@ -56,9 +56,10 @@ class Store:
         return [dict(r) for r in self.db.execute(
             f"SELECT * FROM {table} WHERE bottle = ? AND ts >= ? ORDER BY ts", (bottle, since))]
 
-    def last_tof(self, bottle: str | None) -> dict | None:
-        row = self.db.execute("SELECT * FROM tof WHERE bottle = ? ORDER BY ts DESC LIMIT 1", (bottle,)).fetchone()
-        return dict(row) if row else None
+    def recent_tof(self, bottle: str | None) -> list[dict]:
+        """The latest readings, newest first."""
+        return [dict(r) for r in self.db.execute(
+            "SELECT * FROM tof WHERE bottle = ? ORDER BY ts DESC LIMIT 50", (bottle,))]
 
     def add_battery(self, bottle: str, percent: int):
         """Keep a sample when the level changes, or hourly."""

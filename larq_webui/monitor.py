@@ -289,6 +289,9 @@ class Monitor:
         if tries:
             try:
                 live = {"ts": int(time.time()), **p.parse_tof(await b.get("CapTofState", timeout=12))}
+                if not hydration.trusted(live):
+                    log.info("Unclear level reading ignored: %s mm, signal %s", live["distance_mm"], live["kcps"])
+                    live = None
             except p.ProtocolError:
                 log.info("Level sensor busy (bottle is %s)", info["state"])  # it refuses during a UV cycle
         await self.pull(b, "tof", "CapTofLog", p.parse_tof_log)
@@ -320,7 +323,7 @@ class Monitor:
 
     def level(self) -> dict | None:
         """The newest water level, from the bottle's log or a direct measurement."""
-        last = max([r for r in (self.store.last_tof(self.bottle_id), self.live) if r],
+        last = max([r for r in (*self.store.recent_tof(self.bottle_id), self.live) if r and hydration.trusted(r)],
                    key=lambda r: r["ts"], default=None)
         if not last:
             return None

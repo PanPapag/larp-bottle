@@ -61,7 +61,7 @@ def test_volume():
 
 def test_events():
     def r(ts, mm):
-        return {"ts": ts, "distance_mm": mm}
+        return {"ts": ts, "distance_mm": mm, "kcps": 900}
     evts = hydration.events([r(1, 60), r(2, 62), r(3, 64), r(4, 240), r(5, 120), r(6, 40)], 680)
     assert [e["kind"] for e in evts] == ["drink", "drink", "refill"]
     v = lambda d: hydration.volume(d, 680)
@@ -415,3 +415,14 @@ def test_a_vanished_bottle_times_out_instead_of_hanging():
 def test_tilt(xyz, angle):
     vector = b"".join(bytes([n << 3 | 5]) + struct.pack("<f", v) for n, v in enumerate(xyz, 1))
     assert p.parse_tilt({1: [vector]})["angle"] == angle
+
+
+def test_weak_echoes_near_the_sensor_are_ignored():
+    """Real readings: 15 mm at signal 139 looked like a 168 ml refill."""
+    readings = [{"ts": n, "distance_mm": mm, "kcps": kcps} for n, (mm, kcps) in enumerate(
+        [(212, 422), (53, 45), (24, 5312), (18, 8), (45, 1240), (64, 909), (15, 139), (66, 776)])]
+    assert [e["kind"] for e in hydration.events(readings, 680)] == ["refill", "drink", "drink"]
+    m = Monitor(Store(":memory:"), 60, None)
+    m.choose("A")
+    m.store.add("tof", "A", [{**r, "trigger": 0} for r in readings[:-1]])
+    assert m.level()["distance_mm"] == 64
