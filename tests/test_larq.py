@@ -161,3 +161,19 @@ def test_measurement_survives_busy_sensor(monkeypatch):
         assert not m.snapshot()["measuring"] and not m.sensor_busy
         assert m.snapshot()["level"]["distance_mm"] == 30
     asyncio.run(go())
+
+
+def test_replies_meant_for_other_programs_are_ignored():
+    from larq_webui.bottle import Bottle
+
+    async def go():
+        b = Bottle("00000000-0000-0000-0000-000000000000", "LARQ_a")
+        future = asyncio.get_running_loop().create_future()
+        b._waiting = (7, "CapTofState", future)
+        settings = field(1, bytes.fromhex("08021550460000"))
+        b._received(None, bytearray(reply("CapHydroReminderSettings", settings, rid=7)))
+        b._received(None, bytearray(reply("CapTofState", b"", rid=8)))
+        assert not future.done()
+        b._received(None, bytearray(reply("CapTofState", b"", rid=7)))
+        assert future.result()[2] == "ResponseGetCapTofState"
+    asyncio.run(go())

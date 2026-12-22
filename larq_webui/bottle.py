@@ -2,6 +2,7 @@
 
 import asyncio
 import itertools
+import random
 
 from bleak import BleakClient, BleakScanner
 
@@ -12,9 +13,11 @@ class Bottle:
     def __init__(self, device, name: str):
         self.name = name
         self._client = BleakClient(device, timeout=15)
-        self._ids = itertools.count(1)
+        # macOS shares one link between programs, so replies to others arrive here too.
+        # A random start keeps our ids apart; _received also checks the message type.
+        self._ids = itertools.count(random.randrange(1, 2**31))
         self._lock = asyncio.Lock()
-        self._waiting: tuple[int, asyncio.Future] | None = None
+        self._waiting: tuple[int, str, asyncio.Future] | None = None
         self._buffer = b""
 
     @staticmethod
@@ -57,8 +60,8 @@ class Bottle:
         except (p.ProtocolError, UnicodeDecodeError):
             return  # a partial message; the rest is in the next notification
         self._buffer = b""
-        request_id, future = self._waiting
-        if reply[0] == request_id and not future.done():
+        request_id, name, future = self._waiting
+        if reply[0] == request_id and reply[2] in ("", f"ResponseGet{name}") and not future.done():
             future.set_result(reply)
 
     async def get(self, name: str, body: bytes = b"", timeout: float = 6) -> dict:
@@ -66,7 +69,7 @@ class Bottle:
             request_id = next(self._ids)
             future = asyncio.get_running_loop().create_future()
             self._buffer = b""
-            self._waiting = (request_id, future)
+            self._waiting = (request_id, name, future)
             try:
                 await self._client.write_gatt_char(
                     p.NUS_RX, p.request(request_id, name, body), response=True)
