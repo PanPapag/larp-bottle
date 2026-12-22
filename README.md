@@ -1,50 +1,108 @@
 # LARP bottle
 
-A local dashboard for a LARQ smart bottle (the caps that advertise as `LARQ_…`), over Bluetooth.
-One Python server with a web page, a database and logs. No account or cloud.
+A local web dashboard for a LARQ smart bottle, over Bluetooth. It tracks what you drink, shows the
+bottle live and runs the UV purifier. One Python server with a web page, a database and logs: no
+account, no cloud, and the page only opens on your own computer.
+
+## Setup
+
+You need [uv](https://docs.astral.sh/uv/), Python 3.11 or newer and Bluetooth. Only tested on macOS,
+with a 680 ml bottle.
 
 ```sh
-./larp start      # run in the background, then open http://localhost:8737
-./larp status     # also: stop, restart, logs
-uv run pytest
+git clone https://github.com/PanPapag/larp-bottle.git
+cd larp-bottle
+./larp start
 ```
 
-`uv run larp-bottle` runs it in the foreground. Options: `--interval 120` (seconds between syncs),
-`--size 680|1000` (if the bottle reports the wrong size), `--port`, `--data` (folder for the database
-and log file). On macOS the terminal needs Bluetooth permission (System Settings > Privacy &
-Security > Bluetooth).
+Then open http://localhost:8737. The first time, it lists the LARQ bottles nearby and asks which is
+yours. It only ever connects to that one.
 
-- **Home**: daily goal, week strip, drinks through the day, streaks, 30 day trend. Add drinks by hand,
-  or leave a bottle reading out of the total if you poured the water away.
-- **Bottle**: level, cap, tilt, battery, activity, UV purification, and filter life.
+On macOS the terminal needs Bluetooth permission: System Settings > Privacy & Security > Bluetooth.
+
+## Running it
+
+```sh
+./larp start      # run in the background
+./larp stop
+./larp restart
+./larp status
+./larp logs       # follow the log
+```
+
+It keeps running after you close the terminal, but does not start by itself after a reboot.
+
+`uv run larp-bottle` runs it in the foreground, with these options:
+
+| Option | Default | |
+|---|---|---|
+| `--port` | 8737 | `./larp` always uses 8737 |
+| `--interval` | 120 | seconds between syncs |
+| `--size` | reported by the bottle | 680 or 1000 ml, if the bottle reports the wrong size |
+| `--data` | `data/` | folder for the database and log file |
+
+## What it shows
+
+- **Home**: daily goal, week strip, drinks through the day, streaks and a 30 day trend. Add drinks by
+  hand, or leave a bottle reading out of the total if you poured the water away.
+- **Bottle**: water level, cap, tilt, battery, activity, reminders, UV purification and filter life.
 - **Logs**: what the server and the bottle have been doing, kept for 30 days.
 - **Settings**: bottle name, goal, change bottle, CSV export.
 
-The first time, the page lists the LARQ bottles nearby and asks which is yours. It only ever connects
-to that one.
+The bottle keeps its own log, so drinks taken while it is out of range appear at the right time after
+the next sync.
 
-## How it works
+**Go live** keeps the connection open instead of syncing every two minutes. The cap and activity then
+update within a second or two, and tilt every few seconds. The phone app may not be able to connect
+meanwhile, and the bottle uses more battery.
+
+### Filter
+
+Filter life follows LARQ's ratings: 94 litres (Essential) or 151 litres (Advanced), or 2 months,
+whichever comes first. Only drinks measured by the bottle count. There is no button for a new filter
+yet, so record one with:
+
+```sh
+curl -X POST localhost:8737/api/filter -H 'Content-Type: application/json' -d '{"kind": "essential"}'
+```
+
+### UV safety
+
+Keep the cap closed while a cycle runs: UV-C light can harm eyes and skin. A start is sent once and
+never retried, so it can't fire later when the cap may be off. It is refused while the cap sensor says
+open, and stopped if that changes mid-cycle, but treat that as a backstop only.
+
+## Accuracy
+
+Volumes are estimates from a distance sensor under the cap, and drinks are inferred from drops in
+level. The curves were not calibrated with a filter fitted.
+
+- Drops of 15 ml or less are held back until they add up.
+- Nothing is measured while the cap is open, and a refill counts only once a second reading agrees.
+- Echoes too weak for their distance are ignored. If something seems to be stuck on the sensor, the
+  page keeps the last good level and asks you to dry it. If you really did refill, click
+  **I refilled it**.
+
+## Your data
+
+Everything is in `data/`, which git ignores: the SQLite database `larq.db` and the server log. Back
+that folder up yourself, with the server stopped.
+
+## Code
+
+In `src/larp`:
 
 - `protocol.py`: message encoding, and the allowlist of requests. The only command is starting or
-  stopping a UV cycle, and only when you click it. The app never changes a setting or touches
-  firmware.
+  stopping a UV cycle. The app never changes a bottle setting or touches firmware.
 - `bottle.py`: the Bluetooth connection.
 - `monitor.py`: background syncs, live mode and UV cycles.
-- `hydration.py`: distance to volume, and drink/refill detection.
-- `diary.py`: daily totals, streaks and corrections.
-- `store.py`: the SQLite database, `data/larq.db` (git-ignored).
+- `hydration.py`: distance to volume, and drink and refill detection.
+- `diary.py`: daily totals, streaks, corrections and filter life.
+- `store.py`: the database.
 - `server.py`: the web API and page, on localhost only.
+- `static/`: the page, in plain HTML, CSS and JavaScript.
 
-Each sync connects for a few seconds and disconnects, so the phone app can still use the bottle.
-**Go live** keeps the connection open instead: the cap and what the bottle is doing update within a
-second or two, tilt every few seconds, and a drink shows up a few seconds after you close the cap.
-While live, the phone app may not be able to connect and the bottle uses more battery.
-
-A UV start is sent once and never retried, so it can't fire later when the cap may be off. It is
-refused while the cap sensor says open, and stopped if that changes mid-cycle. That is a backstop
-only: keep the cap closed while it runs, because UV-C light can harm eyes and skin.
-
-Volumes are estimates. Drinks are inferred from drops in level.
+Run the tests with `uv run pytest`. They don't need a bottle.
 
 ## Credits
 
