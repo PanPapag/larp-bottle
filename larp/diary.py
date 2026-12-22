@@ -74,7 +74,7 @@ class Diary:
     def summary(self, bottle, size, now: float) -> dict:
         totals, today = self.totals(bottle, size), day_of(now)
         return {"version": self.store.version, "goal": self.goal, "goal_set": self.store.setting("goal") is not None,
-                "name": self.store.setting("name") or "LARQ bottle",
+                "name": self.store.setting("name") or "LARP bottle",
                 "filter": self.filter(bottle, size, now), "date": today.isoformat(),
                 "today": totals.get(today, 0), "streak": streaks(totals, self.goal, today)}
 

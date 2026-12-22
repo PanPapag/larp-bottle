@@ -1,4 +1,4 @@
-# larq-webui
+# LARP bottle
 
 A local dashboard for a LARQ smart bottle (the caps that advertise as `LARQ_…`), over Bluetooth.
 One Python server with a web page, a database and logs. No account or cloud.
@@ -9,7 +9,7 @@ One Python server with a web page, a database and logs. No account or cloud.
 uv run pytest
 ```
 
-`uv run larq-webui` runs it in the foreground. Options: `--interval 120` (seconds between syncs),
+`uv run larp-bottle` runs it in the foreground. Options: `--interval 120` (seconds between syncs),
 `--size 680|1000` (if the bottle reports the wrong size), `--port`, `--data` (folder for the database
 and log file). On macOS the terminal needs Bluetooth permission (System Settings > Privacy &
 Security > Bluetooth).

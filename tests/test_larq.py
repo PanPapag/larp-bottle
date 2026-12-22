@@ -5,10 +5,10 @@ from datetime import datetime, timedelta
 
 import pytest
 
-from larq_webui import hydration, protocol as p
-from larq_webui.diary import Diary, streaks
-from larq_webui.monitor import Monitor
-from larq_webui.store import Store
+from larp import hydration, protocol as p
+from larp.diary import Diary, streaks
+from larp.monitor import Monitor
+from larp.store import Store
 
 
 def field(n, data):
@@ -117,7 +117,7 @@ def test_settings_and_logs_are_saved(tmp_path):
 
 def test_web_api():
     from aiohttp.test_utils import TestClient, TestServer
-    from larq_webui.server import make_app
+    from larp.server import make_app
 
     async def go():
         m = Monitor(Store(":memory:"), 60, None)
@@ -177,7 +177,7 @@ def test_pull_pages_through_log_and_resumes():
 
 
 def test_never_connects_to_an_unchosen_bottle(monkeypatch):
-    from larq_webui import monitor as server
+    from larp import monitor as server
     connected = []
 
     class Fake:
@@ -206,7 +206,7 @@ def test_never_connects_to_an_unchosen_bottle(monkeypatch):
 
 
 def test_measurement_survives_busy_sensor(monkeypatch):
-    from larq_webui import monitor as server
+    from larp import monitor as server
     outcomes = [p.ProtocolError("CapTofState: FAIL"), {1: [bytes.fromhex("0d1e0000001588130000")]}]
 
     lid = {"closed": True}
@@ -250,7 +250,7 @@ def test_measurement_survives_busy_sensor(monkeypatch):
 
 
 def test_replies_meant_for_other_programs_are_ignored():
-    from larq_webui.bottle import Bottle
+    from larp.bottle import Bottle
 
     async def go():
         b = Bottle("00000000-0000-0000-0000-000000000000", "LARQ_a")
@@ -301,7 +301,7 @@ def uv_bottle(states, sent, refuse=False, nearby=True, halls=None):
     (["uv_normal"], {"halls": [True, True, False]}, 0, ["standard", "stop"], "failed"),  # opened midway
 ])
 def test_purify(monkeypatch, states, options, age, sent, phase):
-    from larq_webui import monitor as server
+    from larp import monitor as server
     actual, sleep = [], asyncio.sleep
     monkeypatch.setattr(server, "Bottle", uv_bottle(states, actual, **options))
     monkeypatch.setattr(server.asyncio, "sleep", lambda _: sleep(0))
@@ -317,7 +317,7 @@ def test_purify(monkeypatch, states, options, age, sent, phase):
 
 
 def test_purify_can_be_stopped_or_cancelled(monkeypatch):
-    from larq_webui import monitor as server
+    from larp import monitor as server
     sent = []
     monkeypatch.setattr(server, "Bottle", uv_bottle(["uv_adventure"], sent))
 
@@ -361,7 +361,7 @@ def test_cap_changes_are_tracked():
 
 
 def test_live_mode_collects_the_level_after_the_cap_closes(monkeypatch):
-    from larq_webui import monitor as server
+    from larp import monitor as server
     clock, sleep = [1_800_000_000.0], asyncio.sleep
     halls = [True, True, False, False, True]
 
@@ -402,7 +402,7 @@ def test_live_mode_collects_the_level_after_the_cap_closes(monkeypatch):
 
 
 def test_a_vanished_bottle_times_out_instead_of_hanging():
-    from larq_webui.bottle import Bottle
+    from larp.bottle import Bottle
 
     class Gone:
         async def write_gatt_char(self, *_, **__): await asyncio.Event().wait()
