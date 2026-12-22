@@ -3,10 +3,11 @@ name = "larp-bottle"
 version = "0.1.0"
 description = "Local web dashboard for a LARP smart bottle, over Bluetooth"
 requires-python = ">=3.11"
-dependencies = ["aiohttp>=3.10", "bleak>=1.0"]
+dependencies = ["aiohttp>=3.10", "bleak>=1.0", "mcp>=2.4,<3"]
 
 [project.scripts]
 larp-bottle = "larp.server:main"
+larp-mcp = "larp.mcp:main"
 
 [dependency-groups]
 dev = ["pytest>=8"]
@@ -17,3 +18,7 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/larp"]
+
+[tool.uv]
+# Later versions have no ready-made build for Intel Python on macOS. Only MCP's online login uses it.
+constraint-dependencies = ["cryptography<49; sys_platform == 'darwin' and platform_machine == 'x86_64'"]

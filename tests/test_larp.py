@@ -494,3 +494,126 @@ def test_growing_droplet_is_not_a_refill():
     m.store.add("tof", "A", [{"ts": 600, "distance_mm": 18, "kcps": 11376, "trigger": 0}])
     assert [e["kind"] for e in Diary(m.store).entries("A", 680)] == ["refill"]
     assert not m.level()["obstructed"] and not m.confirm_refill()
+
+
+def with_mcp(check, wait=0.3, **attrs):
+    """Run `check(client, monitor)` with the MCP server talking to a real dashboard, minus the bottle."""
+    from aiohttp.test_utils import TestServer
+    from mcp import Client
+    from larp.mcp import make_mcp
+    from larp.server import make_app
+
+    async def go():
+        m = Monitor(Store(":memory:"), 60, None)
+        m.choose("LARQ_secret")
+
+        async def idle(): await asyncio.Event().wait()
+        m.run = idle
+        for k, v in attrs.items():
+            setattr(m, k, v)
+        app = make_app(m, 0)
+        async with TestServer(app) as server:
+            app._state["port"] = server.port
+            async with Client(make_mcp(f"http://127.0.0.1:{server.port}", wait, 0.01), raise_exceptions=True) as c:
+                await check(c, m)
+    asyncio.run(go())
+
+
+def reading(ts, mm, kcps=None):
+    return {"ts": int(ts), "trigger": 0, "distance_mm": mm, "kcps": kcps or round(3e6 / mm ** 2)}
+
+
+def test_mcp_reads_and_logs_drinks():
+    async def check(c, m):
+        tools = {t.name: t for t in (await c.list_tools()).tools}
+        assert set(tools) == {"get_status", "get_day", "get_trend", "get_logs", "add_drink", "measure_level", "stop_uv"}
+        assert {n for n, t in tools.items() if t.annotations.read_only_hint} == {"get_status", "get_day", "get_trend", "get_logs"}
+        assert not tools["stop_uv"].input_schema.get("properties")  # nothing to pass a UV mode through
+
+        async def ask(name, **args):
+            r = await c.call_tool(name, args)
+            return r.structured_content if not r.is_error else r.content[0].text
+
+        now = time.time()
+        m.store.add("tof", "LARQ_secret", [reading(now - 120, 60), reading(now - 60, 100)])
+        m.store.add_log(now, "INFO", "Bottle chosen: LARQ_secret")
+        bottle_ml = (await ask("get_status"))["today"]["drunk_ml"]
+        added = await ask("add_drink", ml=300)
+        assert added["today_ml"] == bottle_ml + 300
+        for bad in ({"ml": 5}, {"ml": 5000}, {"ml": 300, "at": "2099-01-01T10:00"}, {"ml": 300, "at": "25:00"},
+                    {"ml": 300, "at": "soon"}, {"ml": 300, "at": "2026-01-01"}):
+            assert isinstance(await ask("add_drink", **bad), str), bad
+        assert len(m.store.drinks()) == 1
+        status = await ask("get_status")
+        assert status["water_left"]["ml"] and status["warnings"] == [] and status["filter"] is None
+        day = await ask("get_day")
+        assert day["drunk_ml"] == added["today_ml"]
+        assert "added by hand" in [e["source"] for e in day["entries"]]
+        assert (await ask("get_day", day="2020-01-01"))["entries"] == []
+        assert isinstance(await ask("get_day", day="yesterday"), str)
+        assert [d["drunk_ml"] for d in (await ask("get_trend", days=2))["days"]][1] == added["today_ml"]
+        logs = await ask("get_logs")
+        assert "LARQ_" not in str(logs) + str(status) + str(day) and "(bottle ID)" in str(logs)
+        m.choose(None)
+        assert "No bottle" in await ask("get_status")
+    with_mcp(check)
+
+
+@pytest.mark.parametrize("outcome, measured, says", [
+    ("clear", True, ""), ("unclear", False, "unclear"), ("blocked", False, "blocking"), ("open", False, "cap is open"),
+    ("timeout", None, "No reading")])
+def test_mcp_measures(outcome, measured, says):
+    async def check(c, m):
+        now = time.time()
+        m.store.add("tof", "LARQ_secret", [reading(now - 600, 64)] + ([reading(now - 500, 18, 190)] if outcome == "blocked" else []))
+        ask = m.request_measure
+
+        def answer():
+            ask()
+            if outcome == "timeout":
+                return
+            m.measure = 0
+            m.sensor_busy = outcome in ("unclear", "open")
+            if outcome == "clear":
+                m.store.add("tof", "LARQ_secret", [reading(now, 66)])
+            if outcome == "blocked":
+                m.store.add("tof", "LARQ_secret", [reading(now, 18, 11376)])
+            if outcome == "open":
+                m.cap = {"closed": False, "seen": now}
+        m.request_measure = answer
+        r = await c.call_tool("measure_level", {})
+        if measured is None:
+            assert r.is_error and says in r.content[0].text
+        else:
+            assert r.structured_content["measured"] is measured and says in str(r.structured_content)
+            assert r.structured_content["water_left"]["minutes_ago"] == (0 if measured else 10)
+    with_mcp(check)
+
+
+def test_mcp_only_ever_stops_uv():
+    async def check(c, m):
+        sent = []
+
+        def request(mode, phase="ended"):
+            sent.append(mode)
+            m.uv = {"mode": mode, "phase": phase, "message": "Stop sent."}
+            return True
+        m.request_uv = request
+        assert (await c.call_tool("stop_uv", {})).structured_content["stopped"]
+        await c.call_tool("stop_uv", {"mode": "standard"})  # an invented argument changes nothing
+        assert set(sent) == {"stop"}
+        m.request_uv = lambda mode: request(mode, "failed")
+        r = await c.call_tool("stop_uv", {})
+        assert r.is_error and "Not confirmed" in r.content[0].text
+    with_mcp(check)
+
+
+def test_mcp_says_when_the_dashboard_is_off():
+    from mcp import Client
+    from larp.mcp import make_mcp
+
+    async def go():
+        async with Client(make_mcp("http://127.0.0.1:9"), raise_exceptions=True) as c:
+            r = await c.call_tool("get_status", {})
+            assert r.is_error and "./larp start" in r.content[0].text
+    asyncio.run(go())

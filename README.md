@@ -72,6 +72,25 @@ Keep the cap closed while a cycle runs: UV-C light can harm eyes and skin. A sta
 never retried, so it can't fire later when the cap may be off. It is refused while the cap sensor says
 open, and stopped if that changes mid-cycle, but treat that as a backstop only.
 
+## Use it from an agent
+
+`larp-mcp` is an [MCP](https://modelcontextprotocol.io) server, so an agent on the same computer can
+answer "how much have I drunk today?" or "log a 300 ml coffee". To add it to Claude Code, from this
+folder:
+
+```sh
+claude mcp add --scope user larp-bottle -- "$PWD/.venv/bin/larp-mcp"
+```
+
+Then open a new session. The dashboard must be running. If you move this folder, run
+`claude mcp remove --scope user larp-bottle` and add it again.
+
+It can read the status, drinks, daily totals and logs, log a drink, take a measurement and stop a UV
+cycle. It has no tool for starting UV, deleting drinks or changing settings. That limits these tools
+only: an agent with access to your terminal could still call the dashboard's API itself.
+
+What the agent reads is sent to whichever AI model it uses.
+
 ## Accuracy
 
 Volumes are estimates from a distance sensor under the cap, and drinks are inferred from drops in
@@ -100,6 +119,7 @@ In `src/larp`:
 - `diary.py`: daily totals, streaks, corrections and filter life.
 - `store.py`: the database.
 - `server.py`: the web API and page, on localhost only.
+- `mcp.py`: the MCP server, which goes through that API.
 - `static/`: the page, in plain HTML, CSS and JavaScript.
 
 Run the tests with `uv run pytest`. They don't need a bottle.
