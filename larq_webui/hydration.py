@@ -1,7 +1,5 @@
 """Turn raw distance readings (cap to water surface, mm) into volumes and drinks."""
 
-from datetime import datetime, timedelta
-
 # Volume in ml = polynomial in distance, highest power first; readings at or past
 # `max_mm` mean the sensor found no water surface. Curves are the LARQ app's, as
 # reported by github.com/albi005/bottle.
@@ -44,14 +42,3 @@ def events(readings: list[dict], size: int) -> list[dict]:
             out.append({"ts": r["ts"], "kind": "drink", "ml": round(base - v)})
             base = v
     return out
-
-
-def daily(evts: list[dict], now: float, days: int = 7) -> list[dict]:
-    """Total drunk per local calendar day, oldest first, ending today."""
-    today = datetime.fromtimestamp(now).date()
-    totals = {today - timedelta(days=n): 0 for n in reversed(range(days))}
-    for e in evts:
-        day = datetime.fromtimestamp(e["ts"]).date()
-        if e["kind"] == "drink" and day in totals:
-            totals[day] += e["ml"]
-    return [{"day": d.isoformat(), "ml": ml} for d, ml in totals.items()]

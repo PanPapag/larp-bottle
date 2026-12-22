@@ -8,68 +8,111 @@
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
-<header>
-  <h1>LARQ bottle</h1>
-  <p id="status" role="status">Loading…</p>
-  <button id="change" class="plain" hidden>Change bottle</button>
-  <button id="measure">Measure now</button>
-</header>
-<section id="picker" hidden>
+<nav aria-label="Pages">
+  <a href="#home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-5h-6v5H5a1 1 0 0 1-1-1z"/></svg>Home</a>
+  <a href="#bottle"><svg viewBox="0 0 24 24"><path d="M9 3h6v4H9zM8 7h8c0 3 2 3 2 6v6a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2v-6c0-3 2-3 2-6z"/></svg>Bottle</a>
+  <a href="#logs"><svg viewBox="0 0 24 24"><path d="M5 6h14M5 12h14M5 18h9"/></svg>Logs</a>
+  <a href="#settings"><svg viewBox="0 0 24 24"><path d="M4 8h9M17 8h3M4 16h3M11 16h9"/><circle cx="15" cy="8" r="2"/><circle cx="9" cy="16" r="2"/></svg>Settings</a>
+</nav>
+<p id="notice" role="status" hidden></p>
+
+<section id="picker" class="card" hidden>
   <h1>Which bottle is yours?</h1>
   <p class="sub">Tap or tilt your bottle to wake it, and close the LARQ app on your phone. If yours isn’t listed yet, wait: other people’s bottles can show up first. To tell them apart, hold yours against the computer; its signal gets closer to zero.</p>
-  <ul id="found"></ul>
+  <ul id="found" class="rows"></ul>
 </section>
-<p id="notice" hidden></p>
-<main hidden>
-  <section class="hero" aria-label="Water level">
-    <svg id="bottle" viewBox="0 0 140 330" aria-hidden="true">
-      <defs><clipPath id="body"><path d="M42 62h56v14c0 14 26 20 26 48v174a22 22 0 0 1-22 22H38a22 22 0 0 1-22-22V124c0-28 26-34 26-48z"/></clipPath></defs>
-      <rect x="38" y="8" width="64" height="46" rx="9" class="cap"/>
-      <g clip-path="url(#body)">
-        <rect width="140" height="330" class="empty"/>
-        <g id="slosh"><rect id="water" x="-400" width="940" height="900" y="330" class="water"/></g>
-      </g>
-    </svg>
-    <div>
-      <h2>Water left</h2>
-      <p class="big" id="level">–</p>
-      <p class="sub" id="level-sub"></p>
-      <h2>Drunk today</h2>
-      <p class="mid" id="today">–</p>
-      <div class="meter" id="goal-meter" role="meter" aria-label="Progress to daily goal" aria-valuemin="0" aria-valuemax="100"><i></i></div>
-      <label class="sub">Daily goal <input id="goal" type="number" min="250" max="6000" step="50"> ml</label>
+
+<main id="page-home" class="page" hidden>
+  <header class="days">
+    <button id="week-back" class="icon" aria-label="Previous week">‹</button>
+    <h1 id="date"></h1>
+    <button id="week-next" class="icon" aria-label="Next week">›</button>
+  </header>
+  <div id="week"></div>
+  <div class="cols">
+    <section id="goal-side">
+      <div class="gauge">
+        <svg id="gauge" viewBox="0 0 300 262" aria-hidden="true"></svg>
+        <div class="gauge-text"><p id="percent">–</p><p id="amount"></p></div>
+        <button id="add" class="main">+ Add drink</button>
+      </div>
+      <p id="pace" class="sub center"></p>
+      <h2>Through the day, ml</h2>
+      <div class="chart" id="day-chart"></div>
+    </section>
+    <div class="stack">
+      <a class="card mini" href="#bottle">
+        <svg id="mini" viewBox="0 0 140 330" aria-hidden="true"></svg>
+        <div><h2 id="mini-name"></h2><p class="big" id="mini-level">–</p><p class="sub" id="mini-sub"></p><p id="mini-link" class="tag"></p></div>
+        <span aria-hidden="true" class="chev">›</span>
+      </a>
+      <div class="pair">
+        <div class="card"><span class="badge fire"><svg viewBox="0 0 24 24"><path d="M12 3c1 4 5 5 5 10a5 5 0 0 1-10 0c0-2 1-3 2-4 0 2 1 3 2 3 1-3-1-5 1-9z"/></svg></span><h2>Current streak</h2><p class="mid" id="streak"></p></div>
+        <div class="card"><span class="badge gold"><svg viewBox="0 0 24 24"><path d="M8 4h8v6a4 4 0 0 1-8 0zM8 6H5c0 3 1 4 3 4M16 6h3c0 3-1 4-3 4M12 14v4M9 20h6"/></svg></span><h2>Personal best</h2><p class="mid" id="best"></p></div>
+      </div>
+      <section class="card"><h1>History</h1><ul id="entries" class="rows"></ul></section>
     </div>
-  </section>
-  <section class="tiles" aria-label="Bottle status">
-    <div><h2>Battery</h2><p class="mid" id="battery">–</p><p class="sub" id="battery-sub"></p></div>
-    <div><h2>Bottle is</h2><p class="mid" id="state">–</p><p class="sub" id="state-sub"></p></div>
-    <div><h2>Last UV clean</h2><p class="mid" id="uv">–</p><p class="sub" id="uv-sub"></p></div>
-    <div><h2>Drink reminders</h2><p class="mid" id="reminder">–</p><p class="sub" id="reminder-sub"></p></div>
-  </section>
-  <section class="wide"><div class="row"><div><h2>Cap</h2><p class="mid" id="cap" role="status">–</p></div>
-      <button id="live" class="plain" aria-pressed="false">Go live</button></div>
-    <p class="sub" id="cap-sub"></p>
-    <h2>Position</h2><p class="mid" id="tilt">–</p><p class="sub" id="tilt-sub"></p>
-    <ul class="sub" id="cap-log"></ul>
-  </section>
-  <section class="wide" id="purifier"><h2>Purify with UV light</h2>
-    <p class="mid" id="uv-now" role="status">Ready</p>
+  </div>
+  <section class="card"><h2>Last 30 days, ml</h2><div class="chart" id="trend"></div></section>
+</main>
+
+<main id="page-bottle" class="page" hidden>
+  <header><h1 id="name"></h1><p id="status" class="sub" role="status"></p>
+    <button id="live" aria-pressed="false"></button><button id="measure" class="main"></button></header>
+  <div class="cols">
+    <section class="card hero">
+      <svg id="bottle" viewBox="0 0 140 330" aria-hidden="true"></svg>
+      <div><h2>Water left</h2><p class="big" id="level">–</p><p class="sub" id="level-sub"></p>
+        <h2>Position</h2><p class="mid" id="tilt">–</p><p class="sub" id="tilt-sub"></p></div>
+    </section>
+    <section class="tiles card">
+      <div><h2>Cap</h2><p class="mid" id="cap">–</p><p class="sub" id="cap-sub"></p></div>
+      <div><h2>Battery</h2><p class="mid" id="battery">–</p><p class="sub" id="battery-sub"></p></div>
+      <div><h2>Doing now</h2><p class="mid" id="state">–</p><p class="sub" id="state-sub"></p></div>
+      <div><h2>Last UV clean</h2><p class="mid" id="uv">–</p><p class="sub" id="uv-sub"></p></div>
+      <div><h2>Bottle reminders</h2><p class="mid" id="reminder">–</p><p class="sub" id="reminder-sub"></p></div>
+      <div><h2>Quiet hours</h2><p class="mid" id="quiet">–</p><p class="sub" id="quiet-sub"></p></div>
+    </section>
+  </div>
+  <section class="card"><h1>Purify</h1>
+    <p id="uv-now" role="status">Ready</p>
     <div class="modes">
-      <button data-uv="standard">Normal</button>
-      <button data-uv="adventure">Adventure</button>
-      <button data-uv="maintenance" class="plain">Quick maintenance</button>
-      <button data-uv="stop" class="plain">Stop</button>
+      <button data-uv="standard"><b>Normal</b><span>Tap water, 1 min</span></button>
+      <button data-uv="adventure"><b>Adventure</b><span>Clear water you trust less, 3 min</span></button>
+      <button data-uv="maintenance"><b>Quick</b><span>Short upkeep cycle</span></button>
+      <button data-uv="stop"><b>Stop</b><span>End the cycle now</span></button>
     </div>
-    <p class="sub">Normal is for tap water, Adventure (3 minutes) for clear water you trust less. It doesn’t make murky water safe.</p>
-    <p class="sub"><strong>Keep the cap on and closed until it finishes.</strong> UV-C light can harm eyes and skin.</p>
-  </section>
-  <section><h2>Drunk per day, ml</h2><div class="chart" id="week"></div></section>
-  <section><h2>Water in the bottle, last 48 hours, ml</h2><div class="chart" id="history"></div></section>
-  <section class="wide"><h2>Drinks and refills</h2>
-    <div class="scroll" tabindex="0"><table><thead><tr><th>When</th><th>What</th><th class="n">Amount</th></tr></thead><tbody id="events"></tbody></table></div>
-    <p class="sub">Worked out from changes in water level, so water you pour out counts as drunk.</p>
+    <p class="sub"><strong>Keep the cap on and closed until it finishes.</strong> UV-C light can harm eyes and skin. No mode makes murky water safe.</p>
   </section>
 </main>
+
+<main id="page-logs" class="page" hidden>
+  <header><h1>Logs</h1><label class="sub"><input type="checkbox" id="routine"> Show routine syncs</label></header>
+  <section class="card"><ul id="log" class="rows"></ul><button id="older">Show older</button></section>
+</main>
+
+<main id="page-settings" class="page" hidden>
+  <header><h1>Settings</h1></header>
+  <section class="card"><form id="settings">
+    <label>Bottle name <input id="set-name" maxlength="40" autocomplete="off"></label>
+    <label>Daily goal, ml <input id="set-goal" type="number" min="250" max="6000" step="50" required></label>
+    <button class="main">Save</button> <span id="saved" class="sub" role="status"></span>
+  </form></section>
+  <section class="card"><ul class="rows">
+    <li><span>Your bottle: <b id="set-id"></b></span><button id="change">Change bottle</button></li>
+    <li><span>Every drink and refill, as a spreadsheet file</span><a class="button" href="/api/export.csv" download>Export CSV</a></li>
+  </ul></section>
+</main>
+
+<dialog id="dialog"><form method="dialog" id="drink">
+  <h1>Add a drink</h1>
+  <p class="sub">For anything you didn’t drink from the bottle.</p>
+  <div class="amounts"><button type="button">150</button><button type="button">250</button><button type="button">330</button><button type="button">500</button></div>
+  <label>Amount, ml <input id="drink-ml" type="number" min="10" max="3000" value="250" required></label>
+  <label>Time <input id="drink-time" type="time" required></label>
+  <p id="drink-error" class="sub" role="alert"></p>
+  <div class="actions"><button type="button" id="cancel">Cancel</button><button class="main" value="add">Add</button></div>
+</form></dialog>
 <div id="tip" hidden></div>
 <script src="/static/app.js"></script>
 </body>

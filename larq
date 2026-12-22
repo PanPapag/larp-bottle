@@ -1,0 +1,23 @@
+#!/bin/sh
+# Run the dashboard in the background: ./larq start | stop | restart | status | logs
+cd "$(dirname "$0")" || exit 1
+PORT=8737
+pid() { for p in $(lsof -tiTCP:$PORT -sTCP:LISTEN 2>/dev/null); do ps -o command= -p "$p" | grep -q larq-webui && echo "$p"; done; }
+stop() {
+  p=$(pid); [ -z "$p" ] && { echo "Not running"; return; }
+  kill $p; for _ in 1 2 3 4 5 6 7 8 9 10; do [ -z "$(pid)" ] && { echo "Stopped"; return; }; sleep 1; done
+  echo "Still stopping (pid $p)"; return 1
+}
+start() {
+  [ -n "$(pid)" ] && { echo "Already running: http://localhost:$PORT"; return; }
+  mkdir -p data; uv sync -q || return 1
+  nohup .venv/bin/larq-webui --port $PORT >data/console.log 2>&1 </dev/null &
+  for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 1; [ -n "$(pid)" ] && { echo "Running: http://localhost:$PORT"; return; }; done
+  echo "Did not start:"; tail -5 data/console.log; return 1
+}
+case "$1" in
+  start) start ;; stop) stop ;; restart) stop && start ;;
+  status) [ -n "$(pid)" ] && echo "Running (pid $(pid)): http://localhost:$PORT" || echo "Not running" ;;
+  logs) tail -n 50 -f data/server.log ;;
+  *) sed -n 2p "$0" ;;
+esac

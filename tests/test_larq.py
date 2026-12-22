@@ -1,11 +1,13 @@
 import asyncio
 import struct
 import time
+from datetime import datetime, timedelta
 
 import pytest
 
 from larq_webui import hydration, protocol as p
-from larq_webui.server import Monitor
+from larq_webui.diary import Diary, streaks
+from larq_webui.monitor import Monitor
 from larq_webui.store import Store
 
 
@@ -67,11 +69,87 @@ def test_events():
     assert sum(e["ml"] for e in evts[:2]) == pytest.approx(v(60) - v(120), abs=1)
 
 
-def test_daily_covers_week_ending_today():
-    now = time.time()
-    days = hydration.daily([{"ts": now, "kind": "drink", "ml": 200},
-                            {"ts": now, "kind": "refill", "ml": 500}], now)
-    assert len(days) == 7 and days[-1]["ml"] == 200 and sum(d["ml"] for d in days) == 200
+def noon(days_ago=0):
+    return int((datetime.now().replace(hour=12, minute=0, second=0) - timedelta(days=days_ago)).timestamp())
+
+
+def test_diary_combines_bottle_manual_and_corrections():
+    store = Store(":memory:")
+    diary = Diary(store)
+    t = noon()
+    store.add("tof", "A", [{"ts": t + n, "trigger": 4, "distance_mm": mm, "kcps": 500}
+                           for n, mm in ((0, 40), (60, 100), (120, 160))])
+    first_drink, second = [e for e in diary.entries("A", 680)]
+    manual = store.add_drink(t + 90, 250)
+    day = datetime.fromtimestamp(t).date()
+    assert [e["source"] for e in diary.day("A", 680, day)["entries"]] == ["bottle", "manual", "bottle"]
+    assert diary.day("A", 680, day)["total"] == first_drink["ml"] + second["ml"] + 250
+    store.set_ignored("A", second["ts"], True)
+    assert diary.day("A", 680, day)["total"] == first_drink["ml"] + 250
+    store.set_ignored("A", second["ts"], False)
+    assert store.remove_drink(manual) and not store.remove_drink(manual)
+    assert diary.day("A", 680, day)["total"] == first_drink["ml"] + second["ml"]
+    week = diary.day("A", 680, day)["week"]
+    assert len(week) == 7 and datetime.fromisoformat(week[0]["date"]).weekday() == 0
+    assert diary.export("A", 680).count("\n") == 3
+
+
+def test_streaks():
+    today = datetime.now().date()
+    ago = lambda *days: {today - timedelta(days=d): 2000 for d in days}
+    assert streaks({}, 2000, today) == {"current": 0, "best": 0}
+    assert streaks(ago(1, 2, 5, 6, 7), 2000, today) == {"current": 2, "best": 3}
+    assert streaks(ago(0, 1), 2000, today) == {"current": 2, "best": 2}
+    assert streaks(ago(2, 3), 2000, today) == {"current": 0, "best": 2}
+
+
+def test_settings_and_logs_are_saved(tmp_path):
+    store = Store(tmp_path / "x.db")
+    store.set_setting("goal", 2500)
+    store.add_log(1.0, "INFO", "hello")
+    store.add_log(2.0, "DEBUG", "routine")
+    again = Store(tmp_path / "x.db")
+    assert Diary(again).goal == 2500
+    assert [r["message"] for r in again.logs()] == ["hello"]
+    assert [r["message"] for r in again.logs(routine=True)] == ["routine", "hello"]
+    assert again.logs(before=1) == []
+
+
+def test_web_api():
+    from aiohttp.test_utils import TestClient, TestServer
+    from larq_webui.server import make_app
+
+    async def go():
+        m = Monitor(Store(":memory:"), 60, None)
+
+        async def idle(): await asyncio.Event().wait()
+        m.run = idle
+        app = make_app(m, 0)
+        async with TestClient(TestServer(app)) as c:
+            app._state["port"] = c.port
+            assert (await c.post("/api/drinks", json={"ml": 300})).status == 201
+            state = await (await c.get("/api/state")).json()
+            assert state["diary"]["today"] == 300
+            day = await (await c.get("/api/day", params={"date": state["diary"]["date"]})).json()
+            assert day["total"] == 300 and day["entries"][0]["source"] == "manual"
+            for bad in ({"ml": 5}, {"ml": "300"}, {"ml": True}, {"ml": 300, "ts": time.time() + 9999}, [1]):
+                assert (await c.post("/api/drinks", json=bad)).status == 400
+            assert (await c.delete("/api/drinks/" + day["entries"][0]["id"][1:])).status == 200
+            assert (await c.delete("/api/drinks/99")).status == 404
+            assert (await c.post("/api/settings", json={"goal": 2500, "name": " Mine "})).status == 200
+            assert (await c.post("/api/settings", json={"goal": 1})).status == 400
+            summary = (await (await c.get("/api/state")).json())["diary"]
+            assert summary["goal"] == 2500 and summary["name"] == "Mine" and summary["today"] == 0
+            assert len(await (await c.get("/api/trend")).json()) == 30
+            for path in ("/", "/api/logs?before=x", "/api/export.csv", "/static/app.js"):
+                assert (await c.get(path)).status == 200
+            for path in ("/api/day?date=x", "/api/day?date=0001-01-01"):
+                assert (await c.get(path)).status == 400
+            assert (await c.post("/api/uv", json={"mode": ["stop"]})).status == 400
+            assert (await c.post("/api/choose", json={"bottle": "LARQ_x"})).status == 400
+            assert (await c.post("/api/measure", headers={"Origin": "http://evil.com"})).status == 403
+            assert (await c.get("/api/state", headers={"Host": "evil.com"})).status == 403
+    asyncio.run(go())
 
 
 def test_pull_pages_through_log_and_resumes():
@@ -99,7 +177,7 @@ def test_pull_pages_through_log_and_resumes():
 
 
 def test_never_connects_to_an_unchosen_bottle(monkeypatch):
-    from larq_webui import server
+    from larq_webui import monitor as server
     connected = []
 
     class Fake:
@@ -128,7 +206,7 @@ def test_never_connects_to_an_unchosen_bottle(monkeypatch):
 
 
 def test_measurement_survives_busy_sensor(monkeypatch):
-    from larq_webui import server
+    from larq_webui import monitor as server
     outcomes = [p.ProtocolError("CapTofState: FAIL"), {1: [bytes.fromhex("0d1e00000015a4010000")]}]
 
     class Fake:
@@ -179,7 +257,7 @@ def test_replies_meant_for_other_programs_are_ignored():
     asyncio.run(go())
 
 
-def uv_bottle(states, sent, refuse=False, nearby=True):
+def uv_bottle(states, sent, refuse=False, nearby=True, halls=None):
     """A pretend bottle that reports `states` in turn, repeating the last."""
     class Fake:
         def __init__(self, *_): pass
@@ -195,6 +273,8 @@ def uv_bottle(states, sent, refuse=False, nearby=True):
                 if refuse:
                     raise p.ProtocolError("FAIL")
                 return {}
+            if name == "CapHallEffectSensorState":
+                return {1: [b"\x10\x01" if halls is None or (halls.pop(0) if len(halls) > 1 else halls[0]) else b""]}
             if name != "CapUiState":
                 return {}
             state = states.pop(0) if len(states) > 1 else states[0]
@@ -209,9 +289,11 @@ def uv_bottle(states, sent, refuse=False, nearby=True):
     (["idle"], {"refuse": True}, 0, ["standard"], "failed"),
     (["idle"], {"nearby": False}, 0, [], "failed"),
     (["idle"], {}, 60, [], "failed"),
+    (["uv_normal"], {"halls": [False]}, 0, [], "failed"),  # cap open: never starts
+    (["uv_normal"], {"halls": [True, True, False]}, 0, ["standard", "stop"], "failed"),  # opened midway
 ])
 def test_purify(monkeypatch, states, options, age, sent, phase):
-    from larq_webui import server
+    from larq_webui import monitor as server
     actual, sleep = [], asyncio.sleep
     monkeypatch.setattr(server, "Bottle", uv_bottle(states, actual, **options))
     monkeypatch.setattr(server.asyncio, "sleep", lambda _: sleep(0))
@@ -227,7 +309,7 @@ def test_purify(monkeypatch, states, options, age, sent, phase):
 
 
 def test_purify_can_be_stopped_or_cancelled(monkeypatch):
-    from larq_webui import server
+    from larq_webui import monitor as server
     sent = []
     monkeypatch.setattr(server, "Bottle", uv_bottle(["uv_adventure"], sent))
 
@@ -271,7 +353,7 @@ def test_cap_changes_are_tracked():
 
 
 def test_live_mode_collects_the_level_after_the_cap_closes(monkeypatch):
-    from larq_webui import server
+    from larq_webui import monitor as server
     clock, sleep = [1_800_000_000.0], asyncio.sleep
     halls = [True, True, False, False, True]
 
