@@ -175,6 +175,18 @@ function render() {
   set('uv', u ? ago(u.ts) : '–');
   set('uv-sub', u ? `${u.mode[0].toUpperCase() + u.mode.slice(1)} cycle, ${uv.filter(v => v.ts > s.now - 86400).length} in 24 h` : 'None in 7 days');
 
+  const c = s.cap, fresh = c && s.now - c.seen < 5;
+  set('cap', !c || (s.following && !fresh) ? 'Not known yet' : c.closed ? '● Closed' : '○ Open');
+  set('cap-sub', s.following ? (fresh ? `Live. Sensors: magnet ${c.closed ? 1 : 0}, bottle ${c.bottle.value}${c.bottle.on ? ' (on)' : ''}, sip ${c.sip.value}${c.sip.on ? ' (on)' : ''}` : 'Connecting to the bottle…')
+    : c ? `Checked ${ago(c.seen)}. Go live to follow it in real time.` : 'Go live to follow it in real time.');
+  set('live', s.following ? 'Stop live' : 'Go live');
+  $('live').setAttribute('aria-pressed', s.following);
+  $('cap-log').replaceChildren(...s.cap_log.slice(-6).reverse().map(e => {
+    const li = document.createElement('li');
+    li.textContent = `${new Date(e.ts * 1000).toLocaleTimeString()} ${e.closed ? 'Closed' : 'Opened'}`;
+    return li;
+  }));
+
   const job = s.purifier, active = job && (job.phase === 'waiting' || job.phase === 'running');
   const mode = {standard: 'Normal', adventure: 'Adventure', maintenance: 'Quick maintenance', stop: 'Stop'}[job?.mode];
   set('uv-now', !job ? 'Ready' : job.phase === 'waiting' ? `${mode}: looking for the bottle, up to 45 s…`
@@ -227,5 +239,11 @@ document.querySelectorAll('[data-uv]').forEach(b => b.onclick = async () => {
   await fetch('/api/uv', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({mode: b.dataset.uv})}).catch(() => {});
   refresh();
 });
-refresh();
-setInterval(refresh, 2000);
+$('live').onclick = async () => {
+  await fetch('/api/live', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify({on: !state.following})}).catch(() => {});
+  refresh();
+};
+(async function loop() {
+  await refresh();
+  setTimeout(loop, state?.following ? 300 : 2000);
+})();

@@ -31,6 +31,10 @@ Each sync connects for a few seconds and disconnects, so the phone app can still
 Routine syncs only read the bottle's own log. **Measure now** triggers the distance sensor, which
 also adds an entry to that log.
 
+**Go live** keeps the connection open instead: the cap (open or closed) updates within a second and a
+drink shows up a few seconds after you close it. While live, the phone app may not be able to connect
+and the bottle uses more battery.
+
 A UV start is sent once and never retried, so it can't fire later when the cap may be off. Keep the
 cap closed while it runs: UV-C light can harm eyes and skin.
 

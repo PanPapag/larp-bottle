@@ -16,7 +16,7 @@ BATTERY = "00002a19-0000-1000-8000-00805f9b34fb"
 READS = frozenset({
     "CapUiState", "CapTimeSettings", "CapTofState", "CapTofSettings", "CapTofLog",
     "CapActivationLog", "CapHydroReminderSettings", "CapDoNotDisturbSettings",
-    "CapLowBatterySettings",
+    "CapLowBatterySettings", "CapHallEffectSensorState", "CapBottleSensorState", "CapSipSensorState",
 })
 COMMANDS = frozenset({"CapUvActivate"})
 CODES = {0: "FAIL", 1: "SUCCESS", 2: "NOT_SUPPORTED"}
@@ -148,6 +148,18 @@ def parse_tof_log(body: dict) -> list[dict]:
 def parse_activation_log(body: dict) -> list[dict]:
     return [{"ts": first(f, 1), "mode": UV_MODES.get(first(f, 2), str(first(f, 2))),
              "battery": first(f, 3)} for f in map(decode, body.get(1, []))]
+
+
+def parse_hall(body: dict) -> bool:
+    """The magnetic sensor: True while the magnet is close."""
+    return bool(first(inner(body), 2))
+
+
+def parse_touch(body: dict) -> dict:
+    """The capacitive bottle and sip sensors; value is zigzag encoded."""
+    f = inner(body)
+    raw = first(f, 1)
+    return {"value": raw >> 1 ^ -(raw & 1), "on": bool(first(f, 2))}
 
 
 def parse_window(body: dict) -> dict:

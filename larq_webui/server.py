@@ -4,6 +4,7 @@ import argparse
 import asyncio
 import logging
 import time
+from collections import deque
 from pathlib import Path
 
 from aiohttp import web
@@ -30,6 +31,7 @@ class Monitor:
     def __init__(self, store: Store, interval: int, size: int | None):
         self.store, self.interval, self.forced_size = store, interval, size
         self.wake = asyncio.Event()
+        self.following = False  # live mode: stay connected and watch the cap
         self.found: dict[str, tuple[int, float]] = {}  # name: signal, last seen
         self._reset(store.chosen())
 
@@ -41,6 +43,9 @@ class Monitor:
         self.live: dict | None = None
         self.measure = 0  # tries left for a requested measurement
         self.sensor_busy = False
+        self.cap: dict | None = None
+        self.cap_log: deque = deque(maxlen=20)
+        self.due = 0.0  # when live mode next reads everything
         self.uv: dict | None = None  # the UV cycle asked for from the page
 
     def choose(self, bottle: str | None):
@@ -50,6 +55,11 @@ class Monitor:
 
     def request_measure(self):
         self.measure = MEASURE_TRIES
+        self.due = 0
+        self.wake.set()
+
+    def set_following(self, on: bool):
+        self.following = on
         self.wake.set()
 
     def request_uv(self, mode: str) -> bool:
@@ -65,7 +75,22 @@ class Monitor:
         return True
 
     async def purify(self, target: str, job: dict):
-        """Deliver one UV request and follow it until the bottle says it is over.
+        """Find the bottle, then deliver one UV request."""
+        try:
+            left = UV_EXPIRES - (time.time() - job["asked"])
+            found = await Bottle.scan(target, max(1, left))
+            if target not in found:
+                job.update(phase="failed", message="Bottle not found, so nothing was started. Tap it to wake it, then try again.")
+                return
+            async with Bottle(found[target][0], target) as b:
+                await self.run_uv(b, target, job)
+        except Exception as e:
+            log.warning("uv connection: %s", str(e) or type(e).__name__)
+            if job["phase"] == "waiting":
+                job.update(phase="failed", message="Couldn’t connect, so nothing was started. Try again.")
+
+    async def run_uv(self, b: Bottle, target: str, job: dict):
+        """Send one UV request and follow it until the bottle says it is over.
 
         A start is sent at most once and never retried: by then the cap may be off.
         """
@@ -73,42 +98,87 @@ class Monitor:
             job.update(phase=phase, message=message)
 
         try:
-            left = UV_EXPIRES - (time.time() - job["asked"])
-            found = await Bottle.scan(target, max(1, left))
-            if target not in found:
-                return end("failed", "Bottle not found, so nothing was started. Tap it to wake it, then try again.")
-            async with Bottle(found[target][0], target) as b:
-                if job["mode"] == "stop":
+            if job["mode"] == "stop":
+                await b.get("CapUvActivate", p.uv_activate("stop"))
+                return end("ended", "Stop sent.")
+            if job["stop"] or target != self.bottle_id:
+                return end("ended", "Cancelled before it started.")
+            if time.time() - job["asked"] > UV_EXPIRES + 15:  # connecting takes a while too
+                return end("failed", "The bottle was busy for too long, so nothing was started. Try again.")
+            try:
+                await b.get("CapUvActivate", p.uv_activate(job["mode"]))
+            except p.ProtocolError:
+                return end("failed", "The bottle refused. Check that the cap is closed and the battery isn’t low.")
+            job.update(phase="running", started=time.time())
+            seen, quiet = False, 0
+            while quiet < 3:  # the light ring can briefly show something else
+                if job["stop"]:
                     await b.get("CapUvActivate", p.uv_activate("stop"))
-                    return end("ended", "Stop sent.")
-                if job["stop"] or target != self.bottle_id:
-                    return end("ended", "Cancelled before it started.")
-                if time.time() - job["asked"] > UV_EXPIRES + 15:  # connecting takes a while too
-                    return end("failed", "The bottle was busy for too long, so nothing was started. Try again.")
-                try:
-                    await b.get("CapUvActivate", p.uv_activate(job["mode"]))
-                except p.ProtocolError:
-                    return end("failed", "The bottle refused. Check that the cap is closed and the battery isn’t low.")
-                job.update(phase="running", started=time.time())
-                seen, quiet = False, 0
-                while quiet < 3:  # the light ring can briefly show something else
-                    if job["stop"]:
-                        await b.get("CapUvActivate", p.uv_activate("stop"))
-                        return end("ended", f"Stopped after {time.time() - job['started']:.0f} s.")
-                    state = p.parse_ui_state(await b.get("CapUiState"))
-                    if state in ("uv_interlock", "fault"):
-                        return end("failed", "The bottle blocked the UV light. Close the cap and try again."
-                                   if state == "uv_interlock" else "The bottle reported a fault.")
-                    active = state in ("uv_maintenance", "uv_normal", "uv_adventure")
-                    seen, quiet = seen or active, 0 if active else quiet + 1
-                    await asyncio.sleep(1)
-                if not seen:
-                    return end("failed", "The bottle accepted the request but never reported a UV cycle.")
-                end("ended", f"Finished after about {time.time() - job['started'] - quiet:.0f} s.")
+                    return end("ended", f"Stopped after {time.time() - job['started']:.0f} s.")
+                state = p.parse_ui_state(await b.get("CapUiState"))
+                if state in ("uv_interlock", "fault"):
+                    return end("failed", "The bottle blocked the UV light. Close the cap and try again."
+                               if state == "uv_interlock" else "The bottle reported a fault.")
+                active = state in ("uv_maintenance", "uv_normal", "uv_adventure")
+                seen, quiet = seen or active, 0 if active else quiet + 1
+                await self.check_cap(b)
+                await asyncio.sleep(1)
+            if not seen:
+                return end("failed", "The bottle accepted the request but never reported a UV cycle.")
+            end("ended", f"Finished after about {time.time() - job['started'] - quiet:.0f} s.")
         except Exception as e:
             log.warning("uv failed: %s", str(e) or type(e).__name__)
             end("failed", "Lost the connection. The cycle may still be running on the bottle."
                 if job["phase"] == "running" else "Couldn’t confirm with the bottle. Check its light before trying again.")
+        finally:
+            log.info("uv %s: %s", job["mode"], job["message"])
+
+    async def check_cap(self, b: Bottle) -> bool:
+        """Read the cap sensors. True if the cap just changed."""
+        try:
+            closed = p.parse_hall(await b.get("CapHallEffectSensorState"))
+            touch = {k: p.parse_touch(await b.get(n)) for k, n in
+                     (("bottle", "CapBottleSensorState"), ("sip", "CapSipSensorState"))}
+        except p.ProtocolError:
+            return False  # the cap refuses reads now and then
+        now, old = time.time(), self.cap
+        changed = old is not None and old["closed"] != closed
+        self.cap = {"closed": closed, "seen": now, **touch,
+                    "since": now if changed or not old else old["since"]}
+        if changed:
+            self.cap_log.append({"ts": now, "closed": closed})
+            log.info("cap %s %s", "closed" if closed else "open", touch)
+        return changed
+
+    async def follow(self, target: str):
+        """Live mode: hold the connection until it drops or live mode is turned off."""
+        self.status = "searching"
+        found = await Bottle.scan(target, SEARCH)
+        if target not in found:
+            self.status, self.error = "not_found", None
+            return
+        self.status = "syncing"
+        async with Bottle(found[target][0], target) as b:
+            self.due, pulls = 0, []
+            last = self.cap_log[-1] if self.cap_log else None
+            while self.following and target == self.bottle_id:
+                if self.uv and self.uv["phase"] == "waiting":
+                    await self.run_uv(b, target, self.uv)
+                    self.due = 0
+                if time.time() >= self.due:
+                    self.due = float("inf")  # a click during the read sets it back to 0
+                    await self.read_all(b, target)
+                    self.due = min(self.due, time.time() + (10 if self.measure else self.interval))
+                await self.check_cap(b)
+                if self.cap_log and self.cap_log[-1] is not last:
+                    last = self.cap_log[-1]
+                    # The bottle logs a level shortly after the cap moves; collect it.
+                    pulls = [time.time() + 3, time.time() + 12]
+                if pulls and time.time() >= pulls[0]:
+                    pulls.pop(0)
+                    await self.pull(b, "tof", "CapTofLog", p.parse_tof_log)
+                    self.synced_at = time.time()
+                await asyncio.sleep(0.1)
 
     async def run(self):
         while True:
@@ -120,9 +190,11 @@ class Monitor:
                     await asyncio.wait_for(self.purify(target, job), 330)
                 except TimeoutError:
                     job.update(phase="failed", message="Gave up waiting for the cycle to end.")
-                log.info("uv %s: %s", job["mode"], job["message"])
             try:
-                await asyncio.wait_for(self.sync(target), 90)
+                if target and self.following:
+                    await self.follow(target)
+                else:
+                    await asyncio.wait_for(self.sync(target), 90)
             except Exception as e:
                 if target != self.bottle_id:
                     continue
@@ -142,7 +214,7 @@ class Monitor:
             return 1
         if self.status == "ok":
             return 10 if self.measure else self.interval
-        return min(30, self.interval)
+        return 3 if self.following else min(30, self.interval)
 
     async def sync(self, target: str | None):
         self.status = "searching"
@@ -161,22 +233,26 @@ class Monitor:
             return
         self.status = "syncing"
         async with Bottle(found[target][0], target) as b:
-            info = {"battery": await b.battery(),
-                    "state": p.parse_ui_state(await b.get("CapUiState"))}
-            clock_ms = p.first(p.inner(await b.get("CapTimeSettings")), 1)
-            info["clock_offset"] = round(clock_ms / 1000 - time.time())
-            info["reported_size"] = p.first(p.inner(await b.get("CapTofSettings")), 5)
-            info["reminder"] = p.parse_window(await b.get("CapHydroReminderSettings"))
-            info["quiet"] = p.parse_window(await b.get("CapDoNotDisturbSettings"))
-            live = None
-            tries = self.measure
-            if tries:
-                try:
-                    live = {"ts": int(time.time()), **p.parse_tof(await b.get("CapTofState", timeout=12))}
-                except p.ProtocolError:
-                    log.info("sensor busy (%s)", info["state"])  # it refuses during a UV cycle
-            await self.pull(b, "tof", "CapTofLog", p.parse_tof_log)
-            await self.pull(b, "uv", "CapActivationLog", p.parse_activation_log)
+            await self.read_all(b, target)
+
+    async def read_all(self, b: Bottle, target: str):
+        info = {"battery": await b.battery(),
+                "state": p.parse_ui_state(await b.get("CapUiState"))}
+        clock_ms = p.first(p.inner(await b.get("CapTimeSettings")), 1)
+        info["clock_offset"] = round(clock_ms / 1000 - time.time())
+        info["reported_size"] = p.first(p.inner(await b.get("CapTofSettings")), 5)
+        info["reminder"] = p.parse_window(await b.get("CapHydroReminderSettings"))
+        info["quiet"] = p.parse_window(await b.get("CapDoNotDisturbSettings"))
+        await self.check_cap(b)
+        live = None
+        tries = self.measure
+        if tries:
+            try:
+                live = {"ts": int(time.time()), **p.parse_tof(await b.get("CapTofState", timeout=12))}
+            except p.ProtocolError:
+                log.info("sensor busy (%s)", info["state"])  # it refuses during a UV cycle
+        await self.pull(b, "tof", "CapTofLog", p.parse_tof_log)
+        await self.pull(b, "uv", "CapActivationLog", p.parse_activation_log)
         if target != self.bottle_id:
             return
         self.info = info
@@ -220,7 +296,8 @@ class Monitor:
         return {
             "now": now, "status": self.status, "error": self.error, "synced_at": self.synced_at,
             "found": [{"name": n, "signal": r} for n, (r, _) in sorted(self.found.items(), key=lambda x: -x[1][0])],
-            "measuring": bool(self.measure), "sensor_busy": self.sensor_busy, "purifier": self.uv, "bottle": self.bottle_id, "size": size, "info": self.info,
+            "measuring": bool(self.measure), "sensor_busy": self.sensor_busy, "purifier": self.uv,
+            "following": self.following, "cap": self.cap, "cap_log": list(self.cap_log), "bottle": self.bottle_id, "size": size, "info": self.info,
             "level": level, "history": history, "daily": hydration.daily(evts, now),
             "events": evts[-60:], "uv": uv,
         }
@@ -249,6 +326,14 @@ def make_app(monitor: Monitor, port: int) -> web.Application:
     async def measure(_):
         monitor.request_measure()
         return web.json_response({"ok": True}, status=202)
+
+    async def follow(request):
+        try:
+            on = (await request.json())["on"]
+        except (ValueError, KeyError, TypeError):
+            raise web.HTTPBadRequest()
+        monitor.set_following(on is True)
+        return web.json_response({"ok": True})
 
     async def uv_cycle(request):
         try:
@@ -280,6 +365,7 @@ def make_app(monitor: Monitor, port: int) -> web.Application:
     app.router.add_get("/", index)
     app.router.add_get("/api/state", state)
     app.router.add_post("/api/measure", measure)
+    app.router.add_post("/api/live", follow)
     app.router.add_post("/api/uv", uv_cycle)
     app.router.add_post("/api/choose", choose)
     app.router.add_static("/static", ROOT / "static")

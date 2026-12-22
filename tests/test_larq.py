@@ -195,6 +195,8 @@ def uv_bottle(states, sent, refuse=False, nearby=True):
                 if refuse:
                     raise p.ProtocolError("FAIL")
                 return {}
+            if name != "CapUiState":
+                return {}
             state = states.pop(0) if len(states) > 1 else states[0]
             return {1: [p.UI_STATES.index(state)]}
     return Fake
@@ -243,4 +245,67 @@ def test_purify_can_be_stopped_or_cancelled(monkeypatch):
         m.request_uv("stop")
         await task
         assert sent == ["adventure", "stop"] and m.uv["phase"] == "ended"
+    asyncio.run(go())
+
+
+def test_cap_changes_are_tracked():
+    class Fake:
+        hall = True
+
+        async def get(self, name, body=b"", timeout=6):
+            if name == "CapHallEffectSensorState":
+                return {1: [b"\x10\x01" if self.hall else b""]}
+            return {1: [b"\x08\x03\x10\x01"]}
+
+    async def go():
+        m, b = Monitor(Store(":memory:"), 60, None), Fake()
+        assert not await m.check_cap(b) and m.cap["closed"]
+        assert m.cap["sip"] == {"value": -2, "on": True}
+        b.hall = False
+        assert await m.check_cap(b) and not m.cap["closed"]
+        assert not await m.check_cap(b)
+        b.hall = True
+        assert await m.check_cap(b)
+        assert [e["closed"] for e in m.cap_log] == [False, True]
+    asyncio.run(go())
+
+
+def test_live_mode_collects_the_level_after_the_cap_closes(monkeypatch):
+    from larq_webui import server
+    clock, sleep = [1_800_000_000.0], asyncio.sleep
+    halls = [True, True, False, False, True]
+
+    async def tick(seconds):
+        clock[0] += 1
+        await sleep(0)
+    monkeypatch.setattr(server.time, "time", lambda: clock[0])
+    monkeypatch.setattr(server.asyncio, "sleep", tick)
+
+    class Fake:
+        name = "LARQ_a"
+        def __init__(self, *_): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *_): pass
+        async def battery(self): return 60
+
+        @staticmethod
+        async def scan(want=None, timeout=0): return {"LARQ_a": (object(), -40)}
+
+        async def get(self, name, body=b"", timeout=6):
+            if name == "CapHallEffectSensorState":
+                hall = halls.pop(0) if len(halls) > 1 else halls[0]
+                return {1: [b"\x10\x01" if hall else b""]}
+            if name == "CapTofLog" and len(m.cap_log) == 2:
+                m.set_following(False)
+                return p.decode(tof_item(1_799_999_999, 2, 100, 500))
+            return {}
+    monkeypatch.setattr(server, "Bottle", Fake)
+    m = Monitor(Store(":memory:"), 9999, None)
+
+    async def go():
+        m.choose("LARQ_a")
+        m.set_following(True)
+        await asyncio.wait_for(m.follow("LARQ_a"), 5)
+        assert [e["closed"] for e in m.cap_log] == [False, True]
+        assert m.snapshot()["level"]["distance_mm"] == 100
     asyncio.run(go())
