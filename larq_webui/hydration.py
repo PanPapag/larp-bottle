@@ -9,6 +9,7 @@ PROFILES = {
     680: {"curve": (-1.19e-6, 5.0264e-4, -0.06522747, -0.81937241, 715.15212206), "max_mm": 215},
     1000: {"curve": (-1.1e-6, 5.5211e-4, -0.08516349, -0.2839113, 1026.71212239), "max_mm": 250},
 }
+BLOCKED_MM = 8  # a full bottle reads about 15; closer means something is on the sensor
 DRINK_ML = 15   # smaller drops are sensor noise until they add up
 REFILL_ML = 100
 
@@ -16,7 +17,7 @@ REFILL_ML = 100
 def volume(distance_mm: int, size: int) -> float | None:
     """Millilitres left, or None when the sensor could not see the water."""
     profile = PROFILES[size]
-    if not 0 < distance_mm < profile["max_mm"]:
+    if not BLOCKED_MM <= distance_mm < profile["max_mm"]:
         return None
     v = 0.0
     for c in profile["curve"]:

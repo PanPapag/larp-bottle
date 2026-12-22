@@ -146,12 +146,14 @@ function render() {
   if (s.status === 'not_found') notes.push('The bottle may be asleep, out of range or connected to your phone. Pick it up or tap it; the app keeps retrying.');
   if (s.status === 'error') notes.push(`Bluetooth error: ${s.error}. Retrying shortly.`);
   if (Math.abs(i.clock_offset || 0) > 300) notes.push('The bottle’s clock is wrong, so drink times may be off. Opening the LARQ phone app resets it.');
+  if (s.sensor_busy) notes.push(s.measuring ? 'The bottle can’t measure right now, because it’s running a UV clean or something is covering the sensor under the cap. Trying again shortly; the level shown is the earlier one.'
+    : 'The bottle refused to measure, so the level shown is the earlier one. Wipe the sensor under the cap, stand the bottle upright and try again.');
   set('notice', notes.join(' '));
   $('notice').hidden = !notes.length;
 
   const l = s.level, pct = l?.ml == null ? 0 : l.ml / s.size;
   set('level', !l ? '–' : l.ml == null ? 'Can’t tell' : `${num(l.ml)} ml`);
-  set('level-sub', !l ? '' : l.ml == null ? `No water surface found ${ago(l.ts)}. It may be empty or tilted.` : `${Math.round(pct * 100)}% of ${s.size} ml, measured ${ago(l.ts)}`);
+  set('level-sub', !l ? '' : l.blocked ? `Something was covering the sensor under the cap ${ago(l.ts)}. Wipe it dry and measure again.` : l.ml == null ? `No water surface found ${ago(l.ts)}. It may be empty or tilted.` : `${Math.round(pct * 100)}% of ${s.size} ml, measured ${ago(l.ts)}`);
   $('water').setAttribute('y', 320 - 244 * pct);
   $('water').style.y = `${320 - 244 * pct}px`;
 

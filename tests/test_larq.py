@@ -50,6 +50,7 @@ def test_partial_reply_is_rejected():
 
 def test_volume():
     assert hydration.volume(0, 680) is None
+    assert hydration.volume(2, 680) is None  # covered sensor, not a full bottle
     assert hydration.volume(215, 680) is None
     assert hydration.volume(16, 680) == 680
     levels = [hydration.volume(d, 680) for d in range(20, 215)]
@@ -113,14 +114,50 @@ def test_never_connects_to_an_unchosen_bottle(monkeypatch):
 
     async def go():
         m = Monitor(Store(":memory:"), 60, None)
-        await m.sync(None, False)
+        await m.sync(None)
         assert m.status == "choose" and not connected
         assert [f["name"] for f in m.snapshot()["found"]] == ["LARQ_b", "LARQ_a"]
         m.choose("LARQ_missing")
-        await m.sync("LARQ_missing", False)
+        await m.sync("LARQ_missing")
         assert m.status == "not_found" and not connected
         m.choose("LARQ_b")
         with pytest.raises(RuntimeError):
-            await m.sync("LARQ_b", False)
+            await m.sync("LARQ_b")
         assert connected == ["LARQ_b"] and m.store.chosen() == "LARQ_b"
+    asyncio.run(go())
+
+
+def test_measurement_survives_busy_sensor(monkeypatch):
+    from larq_webui import server
+    outcomes = [p.ProtocolError("CapTofState: FAIL"), {1: [bytes.fromhex("0d1e00000015a4010000")]}]
+
+    class Fake:
+        name = "LARQ_a"
+
+        def __init__(self, *_): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *_): pass
+        async def battery(self): return 60
+
+        @staticmethod
+        async def scan(want=None, timeout=0): return {"LARQ_a": (object(), -40)}
+
+        async def get(self, name, body=b"", timeout=6):
+            if name == "CapTofState":
+                result = outcomes.pop(0)
+                if isinstance(result, Exception):
+                    raise result
+                return result
+            return {}
+    monkeypatch.setattr(server, "Bottle", Fake)
+
+    async def go():
+        m = Monitor(Store(":memory:"), 60, None)
+        m.choose("LARQ_a")
+        m.request_measure()
+        await m.sync("LARQ_a")
+        assert m.status == "ok" and m.snapshot()["measuring"] and m.sensor_busy
+        await m.sync("LARQ_a")
+        assert not m.snapshot()["measuring"] and not m.sensor_busy
+        assert m.snapshot()["level"]["distance_mm"] == 30
     asyncio.run(go())

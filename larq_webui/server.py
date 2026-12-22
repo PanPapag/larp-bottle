@@ -14,6 +14,7 @@ from .store import Store
 
 log = logging.getLogger("larq")
 ROOT = Path(__file__).parent
+MEASURE_TRIES = 5  # syncs to keep trying a requested measurement for
 PAGE = 5  # log entries per request; replies must fit in one ~180 byte message
 
 
@@ -35,7 +36,8 @@ class Monitor:
         self.info: dict = {}
         self.synced_at: float | None = None
         self.live: dict | None = None
-        self.measure = False
+        self.measure = 0  # tries left for a requested measurement
+        self.sensor_busy = False
 
     def choose(self, bottle: str | None):
         self.store.choose(bottle)
@@ -43,30 +45,37 @@ class Monitor:
         self.wake.set()
 
     def request_measure(self):
-        self.measure = True
+        self.measure = MEASURE_TRIES
         self.wake.set()
 
     async def run(self):
         while True:
             self.wake.clear()
-            measure, self.measure = self.measure, False
             target = self.bottle_id
             try:
-                await asyncio.wait_for(self.sync(target, measure), 90)
+                await asyncio.wait_for(self.sync(target), 90)
             except Exception as e:
                 if target != self.bottle_id:
                     continue
+                self.measure = max(0, self.measure - 1)
                 self.status = "error"
                 self.error = str(e) or type(e).__name__
                 log.warning("sync failed: %s", self.error)
             try:
                 # Retry sooner when the bottle was asleep or out of range.
                 await asyncio.wait_for(
-                    self.wake.wait(), {"ok": self.interval, "choose": 1}.get(self.status, min(30, self.interval)))
+                    self.wake.wait(), self.pause())
             except TimeoutError:
                 pass
 
-    async def sync(self, target: str | None, measure: bool):
+    def pause(self) -> int:
+        if self.status == "choose":
+            return 1
+        if self.status == "ok":
+            return 10 if self.measure else self.interval
+        return min(30, self.interval)
+
+    async def sync(self, target: str | None):
         self.status = "searching"
         found = await Bottle.scan(target, 15 if target else 6)
         if target != self.bottle_id:
@@ -91,13 +100,20 @@ class Monitor:
             info["reminder"] = p.parse_window(await b.get("CapHydroReminderSettings"))
             info["quiet"] = p.parse_window(await b.get("CapDoNotDisturbSettings"))
             live = None
-            if measure:
-                live = {"ts": int(time.time()), **p.parse_tof(await b.get("CapTofState", timeout=12))}
+            tries = self.measure
+            if tries:
+                try:
+                    live = {"ts": int(time.time()), **p.parse_tof(await b.get("CapTofState", timeout=12))}
+                except p.ProtocolError:
+                    log.info("sensor busy (%s)", info["state"])  # it refuses during a UV cycle
             await self.pull(b, "tof", "CapTofLog", p.parse_tof_log)
             await self.pull(b, "uv", "CapActivationLog", p.parse_activation_log)
         if target != self.bottle_id:
             return
         self.info = info
+        if tries:
+            self.sensor_busy = live is None
+            self.measure = tries - 1 if live is None else 0
         self.live = live or self.live
         self.synced_at, self.status, self.error = time.time(), "ok", None
         log.info("synced: battery %s%%, %s", info["battery"], info["state"])
@@ -127,6 +143,7 @@ class Monitor:
         if last:
             ml = hydration.volume(last["distance_mm"], size)
             level = {"ts": last["ts"], "ml": None if ml is None else round(ml),
+                     "blocked": last["distance_mm"] < hydration.BLOCKED_MM,
                      "distance_mm": last["distance_mm"], "kcps": last["kcps"]}
         history = [{"ts": r["ts"], "ml": round(v)} for r in tof
                    if r["ts"] >= now - 2 * 86400
@@ -134,7 +151,7 @@ class Monitor:
         return {
             "now": now, "status": self.status, "error": self.error, "synced_at": self.synced_at,
             "found": [{"name": n, "signal": r} for n, (r, _) in sorted(self.found.items(), key=lambda x: -x[1][0])],
-            "measuring": self.measure, "bottle": self.bottle_id, "size": size, "info": self.info,
+            "measuring": bool(self.measure), "sensor_busy": self.sensor_busy, "bottle": self.bottle_id, "size": size, "info": self.info,
             "level": level, "history": history, "daily": hydration.daily(evts, now),
             "events": evts[-60:], "uv": uv,
         }
