@@ -1,5 +1,7 @@
 """Turn raw distance readings (cap to water surface, mm) into volumes and drinks."""
 
+from collections.abc import Iterable
+
 # Volume in ml = polynomial in distance, highest power first; readings at or past
 # `max_mm` mean the sensor found no water surface. Curves are the phone app's, as
 # reported by github.com/albi005/bottle.
@@ -35,7 +37,7 @@ def volume(distance_mm: int, size: int) -> float | None:
     return min(max(v, 0.0), float(size))
 
 
-def settle(readings: list[dict], size: int, refilled: float = 0) -> dict:
+def settle(readings: list[dict], size: int, refilled: Iterable[float] = ()) -> dict:
     """Drinks and refills from time-ordered readings, and the last reading to believe.
 
     The baseline moves only on a drink or refill, so small sips accumulate. A jump up counts
@@ -43,21 +45,40 @@ def settle(readings: list[dict], size: int, refilled: float = 0) -> dict:
     reflection that looks just like a full bottle. Until then it is returned as `pending`.
 
     A droplet on the sensor starts as weak echoes and can grow into strong ones, so a jump up
-    to where weak echoes were just seen is `obstructed`, not a refill, unless the user says
-    they filled the bottle (`refilled`, the time of the first reading to accept).
+    to where weak echoes were just seen is `obstructed`, not a refill. A weak echo that would
+    be a refill is `unclear`, and ignored like any other.
+
+    The user can say that they did fill the bottle. `refilled` holds, for each time they said
+    so, the time of the first reading to accept. Their word lasts until the next reading we
+    believe: until then a jump up is not put down to an obstruction, and two weak echoes that
+    agree count as the refill. A weak echo never counts as a drink.
 
     `blocked` is the time of the first and last reading since something has been on the sensor.
     One such reading is common and clears by itself, so it takes two.
     """
-    out, base, last, pending, obstructed, weak = [], None, None, None, None, []
+    out, base, last, pending, obstructed, unclear, weak = [], None, None, None, None, None, []
     covered = []  # times of the readings since something got on the sensor
+    vouches, vouched = sorted(refilled), False
+    faint = None  # with the user's word: the weak echo that a second one has to agree with
     for r in readings:
+        while vouches and r["ts"] >= vouches[0]:
+            vouched = bool(vouches.pop(0))
+        v = volume(r["distance_mm"], size)
         if not trusted(r):
+            if base is not None and v is not None and v - base > REFILL_ML:
+                if not vouched:
+                    unclear = unclear or r
+                elif faint is None or abs(r["distance_mm"] - faint["distance_mm"]) > SAME_SPOT_MM:
+                    faint = r
+                elif r["ts"] - faint["ts"] >= CONFIRM_S:
+                    out.append({"ts": faint["ts"], "kind": "refill", "ml": round(v - base)})
+                    base, last, vouched = v, r, False
+                    pending, obstructed, unclear, faint, weak, covered = None, None, None, None, [], []
+                    continue
             if r["distance_mm"] < ON_SENSOR_MM:
                 weak.append(r["distance_mm"])
                 covered.append(r["ts"])
             continue
-        v = volume(r["distance_mm"], size)
         if v is None:
             last = r
             covered = covered + [r["ts"]] if r["distance_mm"] < BLOCKED_MM else []
@@ -65,7 +86,7 @@ def settle(readings: list[dict], size: int, refilled: float = 0) -> dict:
         if base is None:
             base = v
         elif v - base > REFILL_ML:
-            if r["ts"] < (refilled or float("inf")) and any(abs(r["distance_mm"] - d) <= SAME_SPOT_MM for d in weak):
+            if not vouched and any(abs(r["distance_mm"] - d) <= SAME_SPOT_MM for d in weak):
                 obstructed = r
                 covered.append(r["ts"])
                 continue
@@ -76,14 +97,16 @@ def settle(readings: list[dict], size: int, refilled: float = 0) -> dict:
             full = max(v, volume(pending["distance_mm"], size))
             out.append({"ts": pending["ts"], "kind": "refill", "ml": round(full - base)})
             base = full
-        pending, obstructed, weak, covered = None, None, [], []
+        vouched = False
+        pending, obstructed, unclear, faint, weak, covered = None, None, None, None, [], []
         if base - v > DRINK_ML:
             out.append({"ts": r["ts"], "kind": "drink", "ml": round(base - v)})
             base = v
         last = r
-    return {"events": out, "last": last, "pending": pending, "obstructed": obstructed,
+    return {"events": out, "last": last, "pending": pending or faint, "obstructed": obstructed,
+            "unclear": None if vouched else unclear,
             "blocked": {"since": covered[0], "last": covered[-1]} if len(covered) > 1 else None}
 
 
-def events(readings: list[dict], size: int, refilled: float = 0) -> list[dict]:
+def events(readings: list[dict], size: int, refilled: Iterable[float] = ()) -> list[dict]:
     return settle(readings, size, refilled)["events"]

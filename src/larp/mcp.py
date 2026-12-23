@@ -58,6 +58,9 @@ def warnings(state: dict) -> list[str]:
                    "counted. Dry under the lid, then measure again.")
     elif state["sensor_busy"]:
         out.append("The last measurement was unclear, so the level is an earlier one.")
+    if level.get("unclear"):
+        out.append("An unclear reading looks like a refill. If the user did refill, they can say so with "
+                   "'I refilled it' on the dashboard's Bottle page.")
     if level.get("checking"):
         out.append("A possible refill is waiting for a second reading.")
     if abs(state["info"].get("clock_offset") or 0) > 300:

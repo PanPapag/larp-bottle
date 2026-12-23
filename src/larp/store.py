@@ -81,9 +81,13 @@ class Store:
         self._write("INSERT OR REPLACE INTO settings VALUES (?, ?)", (key, json.dumps(value)))
         self.version += 1
 
-    def refilled(self, bottle: str) -> int:
-        """The reading from which the user vouched for a refill."""
-        return self.setting(f"refilled:{bottle}", 0)
+    def refilled(self, bottle: str) -> list[int]:
+        """The readings from which the user vouched for a refill."""
+        seen = self.setting(f"refilled:{bottle}") or []
+        return seen if isinstance(seen, list) else [seen]  # it used to keep only the latest
+
+    def add_refilled(self, bottle: str, ts: int):
+        self.set_setting(f"refilled:{bottle}", sorted({*self.refilled(bottle), ts}))
 
     def drinks(self) -> list[dict]:
         return [dict(r) for r in self.db.execute("SELECT * FROM drinks ORDER BY ts")]

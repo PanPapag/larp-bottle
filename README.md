@@ -127,6 +127,9 @@ level. The curves were not calibrated with a filter fitted.
 - Echoes too weak for their distance are ignored. If something seems to be stuck on the sensor, the
   page keeps the last good level and asks you to dry it. If you really did refill, click
   **I refilled it**.
+- The same button appears when a weak echo looks like a refill. With your word for it, two weak
+  echoes that agree count as the refill. A weak echo never counts as a drink, so sips show up as
+  one drink at the next clear reading.
 
 ## Your data
 

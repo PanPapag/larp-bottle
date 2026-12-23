@@ -743,3 +743,53 @@ def test_notification_setting():
                 assert (await (await c.get("/api/state")).json())["notify"] is on
     asyncio.run(go())
     assert shown == [("LARP bottle", "Notifications are on.")]
+
+
+def test_vouching_for_a_refill_covers_only_that_jump():
+    """Real case: one "I refilled it" switched the droplet check off for every later reading."""
+    seen = [(64, 909), (15, 139), (18, 190), (21, 1040), (20, 1001), (23, 4736), (9, 4157), (18, 11376), (18, 11376), (18, 11376)]
+    day = [reading(n * 60, mm, k) for n, (mm, k) in enumerate(seen)]
+    drunk = [reading(3600, 150), reading(3700, 150)]
+    again = [reading(86400 + r["ts"], r["distance_mm"], r["kcps"]) for r in day[1:]]  # this time it is a droplet
+    s = hydration.settle([*day, *drunk, *again], 680, [480])
+    assert [(e["ts"], e["kind"]) for e in s["events"]] == [(480, "refill"), (3600, "drink")]
+    assert s["obstructed"]["ts"] == 86400 + 540 and s["last"]["ts"] == 3700
+
+    m = Monitor(Store(":memory:"), 60, None)
+    m.choose("A")
+    m.store.set_setting("refilled:A", 480)  # as saved before there could be several
+    m.store.add("tof", "A", [*day, *drunk, *again])
+    assert m.confirm_refill() and m.store.refilled("A") == [480, 86400 + 60]  # the first one still holds
+    assert [(e["ts"], e["kind"]) for e in Diary(m.store).entries("A", 680)] == [
+        (480, "refill"), (3600, "drink"), (86400 + 60, "refill")]
+
+
+def test_weak_echoes_count_as_a_refill_on_the_users_word():
+    """Real readings: after a refill every echo was about 40 times too weak, for over an hour."""
+    faint = [(1000, 41, 33), (2400, 41, 32), (2414, 43, 35), (3100, 48, 28), (3114, 47, 29)]
+    rows = [reading(0, 190, 248), *(reading(*x) for x in faint)]
+    v = lambda mm: hydration.volume(mm, 680)
+    s = hydration.settle(rows, 680)
+    assert s["events"] == [] and s["last"]["ts"] == 0 and s["unclear"]["ts"] == 1000 and not s["pending"]
+    s = hydration.settle(rows[:2], 680, [1000])  # one weak echo is not enough
+    assert s["events"] == [] and s["pending"]["ts"] == 1000 and s["unclear"] is None
+    s = hydration.settle([*rows[:2], reading(1005, 41, 33), reading(1100, 101, 33)], 680, [1000])
+    assert s["events"] == [] and s["pending"]["ts"] == 1100  # too soon, then somewhere else
+    s = hydration.settle(rows, 680, [1000])
+    assert s["events"] == [{"ts": 1000, "kind": "refill", "ml": round(v(41) - v(190))}]
+    assert s["last"]["ts"] == 2400 and s["unclear"] is None and not s["pending"]  # the sip at 3100 waits
+    s = hydration.settle([*rows, reading(4000, 49), reading(5000, 30, 5), reading(5100, 30, 5)], 680, [1000])
+    assert s["events"][1:] == [{"ts": 4000, "kind": "drink", "ml": round(v(41) - v(49))}]
+    assert s["unclear"] is None  # and the user's word is used up
+    s = hydration.settle([*rows[:2], reading(1500, 189)], 680, [1000])
+    assert s["events"] == [] and s["last"]["ts"] == 1500 and not s["pending"]  # a clear reading says otherwise
+
+    from larp.mcp import warnings
+    m = Monitor(Store(":memory:"), 60, None)
+    m.choose("A")
+    m.store.add("tof", "A", rows)
+    assert m.level()["unclear"] and m.level()["ml"] == round(v(190))
+    assert "I refilled it" in " ".join(warnings(m.snapshot() | {"diary": {"filter": None}}))
+    assert m.confirm_refill() and not m.confirm_refill()
+    assert [e["kind"] for e in Diary(m.store).entries("A", 680)] == ["refill"]
+    assert m.level()["ml"] == round(v(41)) and not m.level()["unclear"] and not m.level()["checking"]

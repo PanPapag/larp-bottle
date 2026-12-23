@@ -223,8 +223,8 @@ function renderBottle() {
   const l = s.level, pct = l?.ml == null ? 0 : l.ml / s.size;
   set('level', !l ? '–' : l.ml == null ? 'Can’t tell' : `${num(l.ml)} ml`);
   set('level-sub', !l ? '' : l.blocked ? `Something was covering the sensor under the cap ${ago(l.ts)}. Wipe it dry and measure again.`
-    : l.ml == null ? `No water surface found ${ago(l.ts)}. It may be empty or tilted.` : `of ${s.size} ml, measured ${ago(l.ts)}${l.checking ? '. Possible refill, waiting for a second reading.' : ''}`);
-  $('refilled').hidden = !l?.obstructed;
+    : l.ml == null ? `No water surface found ${ago(l.ts)}. It may be empty or tilted.` : `of ${s.size} ml, measured ${ago(l.ts)}${l.checking ? '. Possible refill, waiting for a second reading.' : l.unclear ? '. A later reading was unclear, and looks like a refill.' : ''}`);
+  $('refilled').hidden = !(l?.obstructed || l?.unclear);
   const m = s.motion, tilting = s.linked && m && m.angle != null && s.now - m.seen < 12;
   pour(big, pct, tilting && m.angle > 5 ? m.angle * (m.x < 0 ? -1 : 1) : 0);
   set('tilt', !tilting ? 'Not known' : (m.angle < 15 ? 'Upright' : m.angle < 60 ? 'Tilted' : m.angle < 120 ? 'Lying on its side' : 'Upside down') + (m.moving ? ', moving' : ''));
@@ -321,8 +321,10 @@ function render() {
     if (s.status === 'not_found') notes.push('Your bottle is out of reach. It may be asleep, too far away or connected to your phone. Tap it to wake it; the app keeps trying.');
     if (s.status === 'error') notes.push(`Bluetooth problem: ${s.error}. Trying again shortly.`);
     if (Math.abs(s.info.clock_offset || 0) > 300) notes.push('The bottle’s clock is wrong, so drink times may be off. Opening the phone app resets it.');
-    if (s.level?.obstructed || s.sensor_blocked) notes.push('Drinks from the bottle aren’t being counted: something is on the level sensor. Dry it under the lid, then measure again.' + (s.level?.obstructed ? ' If you just refilled the bottle, say so on the Bottle page.' : ''));
-    else if (s.sensor_busy) notes.push(s.measuring ? 'The bottle hasn’t given a clear reading yet, so the level shown is the earlier one. Trying again shortly.' : 'The bottle couldn’t get a clear reading, so the level shown is the earlier one. Stand it upright, wipe under the cap if it’s wet, and try again.');
+    const vouch = s.level?.obstructed || s.level?.unclear ? ' If you just refilled the bottle, say so on the Bottle page.' : '';
+    if (s.level?.obstructed || s.sensor_blocked) notes.push('Drinks from the bottle aren’t being counted: something is on the level sensor. Dry it under the lid, then measure again.' + vouch);
+    else if (s.sensor_busy) notes.push((s.measuring ? 'The bottle hasn’t given a clear reading yet, so the level shown is the earlier one. Trying again shortly.' : 'The bottle couldn’t get a clear reading, so the level shown is the earlier one. Stand it upright, wipe under the cap if it’s wet, and try again.') + vouch);
+    else if (vouch) notes.push('The bottle’s last reading was unclear, so the level shown is the earlier one.' + vouch);
   }
   if (s.bottle && s.diary.filter?.left === 0) notes.push('Time to replace the filter.');
   notice(notes.join(' '));

@@ -349,12 +349,13 @@ class Monitor:
         return self.settled()["blocked"]
 
     def confirm_refill(self) -> bool:
-        """The user says the jump we put down to an obstruction was a refill."""
-        seen = self.settled()["obstructed"]
-        if seen:
-            self.store.set_setting(f"refilled:{self.bottle_id}", seen["ts"])
+        """The user says the jump we doubted, as an obstruction or a weak echo, was a refill."""
+        s = self.settled()
+        doubted = [x["ts"] for x in (s["unclear"], s["obstructed"]) if x]
+        if doubted:
+            self.store.add_refilled(self.bottle_id, min(doubted))
             log.info("Refill confirmed by hand")
-        return seen is not None
+        return bool(doubted)
 
     def level(self) -> dict | None:
         """The newest water level, from the bottle's log or a direct measurement."""
@@ -365,6 +366,7 @@ class Monitor:
         return {"ts": last["ts"], "ml": None if ml is None else round(ml),
                 "checking": self.settled()["pending"] is not None,
                 "obstructed": self.settled()["obstructed"] is not None,
+                "unclear": self.settled()["unclear"] is not None,
                 "blocked": last["distance_mm"] < hydration.BLOCKED_MM,
                 "distance_mm": last["distance_mm"], "kcps": last["kcps"]}
 
