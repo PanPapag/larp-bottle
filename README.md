@@ -30,7 +30,15 @@ On macOS the terminal needs Bluetooth permission: System Settings > Privacy & Se
 ./larp logs       # follow the log
 ```
 
-It keeps running after you close the terminal, but does not start by itself after a reboot.
+It keeps running after you close the terminal. To have macOS start it every time you log in:
+
+```sh
+./larp autostart on     # also restarts it if it crashes
+./larp autostart off    # stops it and removes the login item
+```
+
+If macOS asks for Bluetooth or Desktop access for Python, allow it. `./larp stop` still works, and
+lasts until the next login. Run `./larp autostart on` again if you move the folder.
 
 `uv run larp-bottle` runs it in the foreground, with these options:
 

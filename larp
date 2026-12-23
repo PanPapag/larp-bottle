@@ -1,7 +1,10 @@
 #!/bin/sh
-# Run the dashboard in the background: ./larp start | stop | restart | status | logs
+# Run the dashboard in the background: ./larp start | stop | restart | status | logs | autostart on|off
 cd "$(dirname "$0")" || exit 1
 PORT=8737
+LABEL=local.larp-bottle
+JOB="gui/$(id -u)/$LABEL"
+PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"
 pid() { for p in $(lsof -tiTCP:$PORT -sTCP:LISTEN 2>/dev/null); do ps -o command= -p "$p" | grep -q larp-bottle && echo "$p"; done; }
 stop() {
   p=$(pid); [ -z "$p" ] && { echo "Not running"; return; }
@@ -11,13 +14,41 @@ stop() {
 start() {
   [ -n "$(pid)" ] && { echo "Already running: http://localhost:$PORT"; return; }
   mkdir -p data; uv sync -q || return 1
+  if launchctl print "$JOB" >/dev/null 2>&1; then launchctl kickstart "$JOB"; else
   nohup .venv/bin/larp-bottle --port $PORT >data/console.log 2>&1 </dev/null &
+  fi
   for _ in 1 2 3 4 5 6 7 8 9 10; do sleep 1; [ -n "$(pid)" ] && { echo "Running: http://localhost:$PORT"; return; }; done
-  echo "Did not start:"; tail -5 data/console.log; return 1
+  echo "Did not start:"; tail -5 data/console.log "$HOME/Library/Logs/larp-bottle.log" 2>/dev/null; return 1
+}
+# macOS starts the dashboard at login, and again if it crashes (not after ./larp stop)
+autostart_on() {
+  mkdir -p data "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"; uv sync -q || return 1
+  stop || return 1
+  launchctl bootout "$JOB" 2>/dev/null && sleep 1
+  rm -f "$PLIST"
+  plutil -create xml1 "$PLIST" &&
+  plutil -insert Label -string "$LABEL" "$PLIST" &&
+  plutil -insert ProgramArguments -json '[]' "$PLIST" &&
+  plutil -insert ProgramArguments.0 -string "$PWD/.venv/bin/python" "$PLIST" &&
+  plutil -insert ProgramArguments.1 -string "$PWD/.venv/bin/larp-bottle" "$PLIST" &&
+  plutil -insert ProgramArguments.2 -string "--port" "$PLIST" &&
+  plutil -insert ProgramArguments.3 -string "$PORT" "$PLIST" &&
+  plutil -insert RunAtLoad -bool true "$PLIST" &&
+  plutil -insert KeepAlive -json '{"SuccessfulExit": false}' "$PLIST" &&
+  plutil -insert StandardOutPath -string "$HOME/Library/Logs/larp-bottle.log" "$PLIST" &&
+  plutil -insert StandardErrorPath -string "$HOME/Library/Logs/larp-bottle.log" "$PLIST" &&
+  launchctl enable "$JOB" && launchctl bootstrap "gui/$(id -u)" "$PLIST" || { echo "Could not turn on autostart"; return 1; }
+  echo "Autostart is on"; start
+}
+autostart_off() {
+  stop; launchctl bootout "$JOB" 2>/dev/null; rm -f "$PLIST"
+  echo "Autostart is off. Run ./larp start to use the dashboard now."
 }
 case "$1" in
   start) start ;; stop) stop ;; restart) stop && start ;;
-  status) [ -n "$(pid)" ] && echo "Running (pid $(pid)): http://localhost:$PORT" || echo "Not running" ;;
+  status) [ -n "$(pid)" ] && echo "Running (pid $(pid)): http://localhost:$PORT" || echo "Not running"
+    [ -f "$PLIST" ] && echo "Autostart: on" || echo "Autostart: off" ;;
+  autostart) case "$2" in on) autostart_on ;; off) autostart_off ;; *) echo "./larp autostart on|off" ;; esac ;;
   logs) tail -n 50 -f data/server.log ;;
   *) sed -n 2p "$0" ;;
 esac
