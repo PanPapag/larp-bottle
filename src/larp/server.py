@@ -134,7 +134,7 @@ def make_app(monitor: Monitor, port: int, show=None) -> web.Application:
             store.set_setting("notify", data["notify"])
             log.info("Notifications %s", "on" if data["notify"] else "off")
             if data["notify"] and notices:
-                await notices.say("Notifications are on.")  # shows whether macOS lets them through
+                notices.say("Notifications are on.")  # shows whether macOS lets them through
         return ok()
 
     @routes.post("/api/filter")

@@ -11,9 +11,21 @@ stop() {
   kill $p; for _ in 1 2 3 4 5 6 7 8 9 10; do [ -z "$(pid)" ] && { echo "Stopped"; return; }; sleep 1; done
   echo "Still stopping (pid $p)"; return 1
 }
+# The small app that shows notifications with our icon and sound. Without Apple's compiler, plain ones are used.
+notifier() {
+  [ "$(uname)" = Darwin ] && xcode-select -p >/dev/null 2>&1 || return 0
+  app="data/LARP bottle.app"
+  [ -d "$app" ] && [ -z "$(find mac -newer "$app/Contents/MacOS/notifier")" ] && return 0
+  new=$(mktemp -d) && mkdir -p "$new/a.app/Contents/MacOS" "$new/a.app/Contents/Resources" &&
+  cp mac/Info.plist "$new/a.app/Contents/" && cp mac/icon.icns mac/water.wav "$new/a.app/Contents/Resources/" &&
+  swiftc -O mac/notifier.swift -o "$new/a.app/Contents/MacOS/notifier" && xattr -cr "$new/a.app" &&
+  codesign -s - "$new/a.app" 2>/dev/null && rm -rf "$app" && mv "$new/a.app" "$app" ||
+    echo "Could not build the notification app; using plain notifications"
+  rm -rf "$new"
+}
 start() {
   [ -n "$(pid)" ] && { echo "Already running: http://localhost:$PORT"; return; }
-  mkdir -p data; uv sync -q || return 1
+  mkdir -p data; uv sync -q || return 1; notifier
   if launchctl print "$JOB" >/dev/null 2>&1; then launchctl kickstart "$JOB"; else
   nohup .venv/bin/larp-bottle --port $PORT >data/console.log 2>&1 </dev/null &
   fi
@@ -22,7 +34,7 @@ start() {
 }
 # macOS starts the dashboard at login, and again if it crashes (not after ./larp stop)
 autostart_on() {
-  mkdir -p data "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"; uv sync -q || return 1
+  mkdir -p data "$HOME/Library/LaunchAgents" "$HOME/Library/Logs"; uv sync -q || return 1; notifier
   stop || return 1
   launchctl bootout "$JOB" 2>/dev/null && sleep 1
   rm -f "$PLIST"

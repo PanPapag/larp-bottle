@@ -75,7 +75,12 @@ On a Mac, the dashboard can tell you when:
 - the battery is at 20% or less and not charging. Once per charge.
 
 They come only during the bottle's reminder hours (7:00 to 22:00 if those are off) and only if the
-bottle synced in the last 15 minutes. macOS lists them under Script Editor. Turn them off in Settings.
+bottle synced in the last 15 minutes. Click one to open the dashboard.
+Turn them off in Settings.
+
+`./larp start` builds a small app for this, in `data/`, with the bottle icon and a water sound (from
+`mac/`). Allow **LARP bottle** when macOS asks. It needs Apple's command line tools
+(`xcode-select --install`); without them, notifications are silent and come from Script Editor.
 
 ### Filter
 

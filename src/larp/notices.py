@@ -3,13 +3,16 @@
 import asyncio
 import logging
 import shutil
+import tempfile
 import time
 from datetime import datetime
+from pathlib import Path
 
 from .diary import Diary
 from .monitor import Monitor
 
 log = logging.getLogger("larp")
+APP = Path(__file__).parents[2] / "data/LARP bottle.app"  # built by ./larp
 FRESH = 15 * 60  # with no sync for this long, we don't know enough to say anything
 BLOCKED_FOR = 3600  # how long the sensor must stay blocked
 REMIND_EVERY = 90 * 60
@@ -32,6 +35,7 @@ def pace(info: dict, now: float) -> float:
 class Notices:
     def __init__(self, monitor: Monitor, diary: Diary, show):
         self.monitor, self.diary, self.show = monitor, diary, show
+        self.showing: set[asyncio.Task] = set()
         self.rechecked = None  # the blockage we last took a new reading for
 
     @property
@@ -81,27 +85,37 @@ class Notices:
             store.set_setting(key, said)
         return out
 
-    async def say(self, text: str):
+    def say(self, text: str):
         log.info("Notification: %s", text)
-        await self.show(self.diary.store.setting("name") or "LARP bottle", text)
+        # Not waited for: the first one stays open until the user lets the app show notifications.
+        task = asyncio.create_task(self.show(self.diary.store.setting("name") or "LARP bottle", text))
+        self.showing.add(task)
+        task.add_done_callback(self.showing.discard)
 
     async def run(self):
         while True:
             await asyncio.sleep(60)
             try:
                 for text in self.due(time.time()):
-                    await self.say(text)
+                    self.say(text)
             except Exception as e:
                 log.warning("Notifications: %s", str(e) or type(e).__name__)
 
 
 async def show_on_mac(title: str, text: str):
+    """Through our own app, which has the icon and sound, or plainly if ./larp couldn't build it."""
     if not shutil.which("osascript"):
         return log.warning("Notifications only work on macOS")
-    script = ("on run argv", "display notification (item 1 of argv) with title (item 2 of argv)", "end run")
-    process = await asyncio.create_subprocess_exec(
-        "osascript", *(x for line in script for x in ("-e", line)), text, title,
-        stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
-    _, error = await process.communicate()
-    if process.returncode:
-        log.warning("Couldn’t show a notification: %s", error.decode().strip())
+    with tempfile.NamedTemporaryFile() as errors:
+        if APP.exists():
+            # Only an app started by `open` may ask for permission. It waits up to 10 minutes for the answer.
+            command = ["open", "-g", "-n", "-W", "--stderr", errors.name, str(APP), "--args", "show", title, text]
+        else:
+            script = ("on run argv", "display notification (item 1 of argv) with title (item 2 of argv)", "end run")
+            command = ["osascript", *(x for line in script for x in ("-e", line)), text, title]
+        process = await asyncio.create_subprocess_exec(
+            *command, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+        _, error = await process.communicate()
+        problem = (error + errors.read()).decode(errors="replace").strip()
+    if problem or process.returncode:
+        log.warning("Couldn’t show a notification: %s", problem or process.returncode)
