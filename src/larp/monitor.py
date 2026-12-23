@@ -344,6 +344,10 @@ class Monitor:
             self._settled = (key, hydration.settle(rows, self.size(), self.store.refilled(self.bottle_id)))
         return self._settled[1]
 
+    def blocked(self) -> dict | None:
+        """Since when something has been on the level sensor, so drinks aren't being counted."""
+        return self.settled()["blocked"]
+
     def confirm_refill(self) -> bool:
         """The user says the jump we put down to an obstruction was a refill."""
         seen = self.settled()["obstructed"]
@@ -370,7 +374,7 @@ class Monitor:
             "now": now, "status": self.status, "error": self.error, "synced_at": self.synced_at,
             "found": [{"name": n, "signal": r} for n, (r, _) in
                       sorted(self.found.items(), key=lambda x: -x[1][0])],
-            "bottle": self.bottle_id, "size": self.size(), "info": self.info, "level": self.level(),
+            "bottle": self.bottle_id, "size": self.size(), "info": self.info, "level": self.level(), "sensor_blocked": self.blocked(),
             "measuring": bool(self.measure), "sensor_busy": self.sensor_busy, "purifier": self.uv,
             "following": self.following, "linked": self.linked,
             "cap": self.cap, "motion": self.motion, "cap_log": list(self.cap_log),

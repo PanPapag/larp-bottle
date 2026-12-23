@@ -55,7 +55,7 @@ lasts until the next login. Run `./larp autostart on` again if you move the fold
   hand, or leave a bottle reading out of the total if you poured the water away.
 - **Bottle**: water level, cap, tilt, battery, activity, reminders, UV purification and filter life.
 - **Logs**: what the server and the bottle have been doing, kept for 30 days.
-- **Settings**: bottle name, goal, theme (system, light or dark), change bottle, CSV export.
+- **Settings**: bottle name, goal, theme (system, light or dark), notifications, change bottle, CSV export.
 
 The bottle keeps its own log, so drinks taken while it is out of range appear at the right time after
 the next sync.
@@ -63,6 +63,19 @@ the next sync.
 **Go live** keeps the connection open instead of syncing every two minutes. The cap and activity then
 update within a second or two, and tilt every few seconds. The phone app may not be able to connect
 meanwhile, and the bottle uses more battery.
+
+### Notifications
+
+On a Mac, the dashboard can tell you when:
+
+- you are at least 10% of your goal (200 ml or more) behind an even pace. At most every 90 minutes,
+  and not within 45 minutes of a drink.
+- the level sensor has been blocked for an hour, so drinks aren't being counted. Reminders pause
+  until it is clear.
+- the battery is at 20% or less and not charging. Once per charge.
+
+They come only during the bottle's reminder hours (7:00 to 22:00 if those are off) and only if the
+bottle synced in the last 15 minutes. macOS lists them under Script Editor. Turn them off in Settings.
 
 ### Filter
 

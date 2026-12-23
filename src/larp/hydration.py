@@ -45,22 +45,29 @@ def settle(readings: list[dict], size: int, refilled: float = 0) -> dict:
     A droplet on the sensor starts as weak echoes and can grow into strong ones, so a jump up
     to where weak echoes were just seen is `obstructed`, not a refill, unless the user says
     they filled the bottle (`refilled`, the time of the first reading to accept).
+
+    `blocked` is the time of the first and last reading since something has been on the sensor.
+    One such reading is common and clears by itself, so it takes two.
     """
     out, base, last, pending, obstructed, weak = [], None, None, None, None, []
+    covered = []  # times of the readings since something got on the sensor
     for r in readings:
         if not trusted(r):
             if r["distance_mm"] < ON_SENSOR_MM:
                 weak.append(r["distance_mm"])
+                covered.append(r["ts"])
             continue
         v = volume(r["distance_mm"], size)
         if v is None:
             last = r
+            covered = covered + [r["ts"]] if r["distance_mm"] < BLOCKED_MM else []
             continue
         if base is None:
             base = v
         elif v - base > REFILL_ML:
             if r["ts"] < (refilled or float("inf")) and any(abs(r["distance_mm"] - d) <= SAME_SPOT_MM for d in weak):
                 obstructed = r
+                covered.append(r["ts"])
                 continue
             if pending is None:
                 pending = r
@@ -69,12 +76,13 @@ def settle(readings: list[dict], size: int, refilled: float = 0) -> dict:
             full = max(v, volume(pending["distance_mm"], size))
             out.append({"ts": pending["ts"], "kind": "refill", "ml": round(full - base)})
             base = full
-        pending, obstructed, weak = None, None, []
+        pending, obstructed, weak, covered = None, None, [], []
         if base - v > DRINK_ML:
             out.append({"ts": r["ts"], "kind": "drink", "ml": round(base - v)})
             base = v
         last = r
-    return {"events": out, "last": last, "pending": pending, "obstructed": obstructed}
+    return {"events": out, "last": last, "pending": pending, "obstructed": obstructed,
+            "blocked": {"since": covered[0], "last": covered[-1]} if len(covered) > 1 else None}
 
 
 def events(readings: list[dict], size: int, refilled: float = 0) -> list[dict]:

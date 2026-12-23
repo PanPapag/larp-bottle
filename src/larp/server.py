@@ -13,6 +13,7 @@ from aiohttp import web
 from . import hydration, protocol as p
 from .diary import FILTERS, Diary
 from .monitor import Monitor
+from .notices import Notices, pace, show_on_mac
 from .store import DatabaseLog, Store
 
 log = logging.getLogger("larp")
@@ -47,10 +48,12 @@ async def body(request: web.Request) -> dict:
     return data
 
 
-def make_app(monitor: Monitor, port: int) -> web.Application:
+def make_app(monitor: Monitor, port: int, show=None) -> web.Application:
+    """`show` displays a notification, given a title and a text. Without it there are none."""
     app = web.Application(middlewares=[local_only])
     app["port"] = port
     store, diary = monitor.store, Diary(monitor.store)
+    notices = Notices(monitor, diary, show) if show else None
     routes = web.RouteTableDef()
     ok = lambda status=200: web.json_response({"ok": True}, status=status)
     which = lambda: (monitor.bottle_id, monitor.size())
@@ -61,7 +64,9 @@ def make_app(monitor: Monitor, port: int) -> web.Application:
 
     @routes.get("/api/state")
     async def state(_):
-        return web.json_response(monitor.snapshot() | {"diary": diary.summary(*which(), time.time())})
+        now = time.time()
+        return web.json_response(monitor.snapshot() | {
+            "diary": diary.summary(*which(), now), "due": pace(monitor.info, now), "notify": store.setting("notify", True)})
 
     @routes.get("/api/day")
     async def day(request):
@@ -123,6 +128,13 @@ def make_app(monitor: Monitor, port: int) -> web.Application:
             if not isinstance(data["name"], str):
                 raise web.HTTPBadRequest()
             store.set_setting("name", data["name"].strip()[:40])
+        if "notify" in data:
+            if not isinstance(data["notify"], bool):
+                raise web.HTTPBadRequest()
+            store.set_setting("notify", data["notify"])
+            log.info("Notifications %s", "on" if data["notify"] else "off")
+            if data["notify"] and notices:
+                await notices.say("Notifications are on.")  # shows whether macOS lets them through
         return ok()
 
     @routes.post("/api/filter")
@@ -172,10 +184,11 @@ def make_app(monitor: Monitor, port: int) -> web.Application:
         return ok()
 
     async def background(_):
-        task = asyncio.create_task(monitor.run())
+        tasks = [asyncio.create_task(x.run()) for x in (monitor, notices) if x]
         yield
-        task.cancel()
-        await asyncio.gather(task, return_exceptions=True)
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
         log.info("Server stopped")
 
     app.add_routes(routes)
@@ -201,7 +214,7 @@ def main():
     log.addHandler(DatabaseLog(store))
     monitor = Monitor(store, max(15, args.interval), args.size)
     log.info("Server started: http://localhost:%s", args.port)
-    web.run_app(make_app(monitor, args.port), host="127.0.0.1", port=args.port, print=None)
+    web.run_app(make_app(monitor, args.port, show_on_mac), host="127.0.0.1", port=args.port, print=None)
 
 
 if __name__ == "__main__":

@@ -654,3 +654,92 @@ def test_mcp_says_when_the_dashboard_is_off():
             r = await c.call_tool("get_status", {})
             assert r.is_error and "./larp start" in r.content[0].text
     asyncio.run(go())
+
+
+def test_sensor_counts_as_blocked_after_two_covered_readings():
+    settle = lambda *r: hydration.settle([reading(*x) for x in r], 680)["blocked"]
+    clear, weak = (0, 120), lambda ts: (ts, 20, 900)
+    assert settle(clear, weak(10)) is None
+    assert settle(clear, weak(10), weak(30), weak(50)) == {"since": 10, "last": 50}
+    assert settle(clear, weak(10), weak(30), (60, 121)) is None
+    assert settle(clear, weak(10), (30, 19, 11000)) == {"since": 10, "last": 30}
+
+
+def notices(at_hour=14, **info):
+    """A dashboard that synced a minute ago, at this hour today, with 1,000 ml due by 14:30."""
+    from larp.notices import Notices
+    store = Store(":memory:")
+    store.choose("LARQ_test")
+    m = Monitor(store, 60, None)
+    now = datetime.now().replace(hour=at_hour, minute=30, second=0, microsecond=0).timestamp()
+    m.info, m.synced_at = {"battery": 80, "state": "idle", **info}, now - 60
+    return Notices(m, Diary(store), None), m, store, now
+
+
+def test_reminder_when_behind():
+    n, m, store, now = notices()
+    said = n.due(now)
+    assert len(said) == 1 and "1,000 ml behind" in said[0]
+    m.synced_at = now + 5400
+    assert n.due(now + 60) == [] and len(n.due(now + 5400)) == 1  # at most every 90 minutes
+
+
+@pytest.mark.parametrize("why", ["night", "stale", "off", "on pace", "just drank", "no bottle"])
+def test_no_reminder(why):
+    n, m, store, now = notices(at_hour=23 if why == "night" else 14)
+    if why == "stale": m.synced_at = now - 3600
+    if why == "off": store.set_setting("notify", False)
+    if why == "on pace": store.add_drink(int(now) - 7200, 900)
+    if why == "just drank": store.add_drink(int(now) - 600, 100)
+    if why == "no bottle": m.bottle_id = None
+    assert n.due(now) == []
+
+
+def test_low_battery_is_said_once_per_charge():
+    n, m, store, now = notices(battery=20)
+    store.add_drink(int(now) - 7200, 2000)
+    assert "20%" in n.due(now)[0]
+    for battery, state, says in ((19, "idle", 0), (21, "idle", 0), (18, "idle", 0), (18, "charging", 0),
+                                 (60, "idle", 0), (20, "charging", 0), (20, "idle", 1)):
+        m.info |= {"battery": battery, "state": state}
+        assert len(n.due(now)) == says, (battery, state)
+
+
+def test_blocked_sensor_is_checked_again_then_said_once():
+    n, m, store, now = notices()
+    now = int(now)
+    add = lambda ts, mm, kcps: store.add("tof", "LARQ_test", [{"ts": ts, "trigger": 0, "distance_mm": mm, "kcps": kcps}])
+    add(now - 9000, 120, 700)
+    add(now - 4000, 20, 900)
+    add(now - 3980, 20, 900)
+    assert n.due(now) == [] and m.measure  # no reminder either: the total can't be trusted
+    m.measure = 0
+    assert n.due(now) == [] and not m.measure
+    add(now, 20, 900)
+    assert "aren’t being counted" in n.due(now)[0]
+    assert n.due(now + 60) == []
+    add(now + 100, 120, 700)
+    assert m.blocked() is None and "behind" in n.due(now + 120)[0]
+
+
+def test_notification_setting():
+    from aiohttp.test_utils import TestClient, TestServer
+    from larp.server import make_app
+    shown = []
+
+    async def go():
+        m = Monitor(Store(":memory:"), 60, None)
+
+        async def idle(): await asyncio.Event().wait()
+        async def show(title, text): shown.append((title, text))
+        m.run = idle
+        app = make_app(m, 0, show)
+        async with TestClient(TestServer(app)) as c:
+            app._state["port"] = c.port
+            assert (await (await c.get("/api/state")).json())["notify"] is True
+            assert (await c.post("/api/settings", json={"notify": "no"})).status == 400
+            for on in (False, True):
+                assert (await c.post("/api/settings", json={"notify": on})).status == 200
+                assert (await (await c.get("/api/state")).json())["notify"] is on
+    asyncio.run(go())
+    assert shown == [("LARP bottle", "Notifications are on.")]

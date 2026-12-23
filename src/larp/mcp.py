@@ -53,7 +53,7 @@ def warnings(state: dict) -> list[str]:
         out.append("The bottle is out of reach, so this is from the last sync.")
     if state["status"] == "error":
         out.append("Bluetooth problem, so this is from the last sync.")
-    if level.get("obstructed"):
+    if level.get("obstructed") or state["sensor_blocked"]:
         out.append("Something is blocking the level sensor: the level is an old one and new drinks are not being "
                    "counted. Dry under the lid, then measure again.")
     elif state["sensor_busy"]:
@@ -188,7 +188,7 @@ def make_mcp(url: str, wait: float = 60, every: float = 1) -> MCPServer:
             raise ToolError("No reading within the time limit. The bottle may be asleep or out of range: tap it to wake it, then try again.")
         level = s["level"] or {}
         fresh = level.get("ts", 0) > ((before["level"] or {}).get("ts") or 0)
-        clear = fresh and not s["sensor_busy"] and not level.get("obstructed") and not level.get("checking")
+        clear = fresh and not s["sensor_busy"] and not s["sensor_blocked"] and not level.get("obstructed") and not level.get("checking")
         result = {"measured": clear, "water_left": water(s), "warnings": warnings(s)}
         if not clear:
             result["note"] = "No new clear reading, so water_left is an earlier one."

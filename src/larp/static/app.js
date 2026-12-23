@@ -141,13 +141,8 @@ function drawTrend(list, goal) {
 }
 
 // Home
-function pace() {  // share of the goal due by now, spread over the bottle's reminder hours
-  const r = state.info.reminder, on = r?.state && r.stop > r.start, from = on ? r.start : 7 * 3600, to = on ? r.stop : 22 * 3600;
-  const d = new Date(state.now * 1000), t = d.getHours() * 3600 + d.getMinutes() * 60;
-  return Math.min(1, Math.max(0, (t - from) / (to - from)));
-}
 function renderGoal() {
-  const goal = state.diary.goal, today = day.date === state.diary.date, part = day.total / goal, due = pace();
+  const goal = state.diary.goal, today = day.date === state.diary.date, part = day.total / goal, due = state.due;
   const svg = $('gauge');
   if (!svg.fill) { svg.fill = ring(svg, 150, 140, 118, 28, 0); svg.pace = el(svg, 'circle', {r: 7, fill: 'var(--yellow)', stroke: '#1f3a5a', 'stroke-width': 1.5}); }
   svg.fill.setAttribute('stroke-dasharray', `${100 * Math.min(1, part)} 200`);
@@ -326,7 +321,7 @@ function render() {
     if (s.status === 'not_found') notes.push('Your bottle is out of reach. It may be asleep, too far away or connected to your phone. Tap it to wake it; the app keeps trying.');
     if (s.status === 'error') notes.push(`Bluetooth problem: ${s.error}. Trying again shortly.`);
     if (Math.abs(s.info.clock_offset || 0) > 300) notes.push('The bottle’s clock is wrong, so drink times may be off. Opening the phone app resets it.');
-    if (s.level?.obstructed) notes.push('Something is blocking the level sensor, so the level shown is the earlier one. Dry under the lid and measure again. If you just refilled the bottle, say so on the Bottle page.');
+    if (s.level?.obstructed || s.sensor_blocked) notes.push('Drinks from the bottle aren’t being counted: something is on the level sensor. Dry it under the lid, then measure again.' + (s.level?.obstructed ? ' If you just refilled the bottle, say so on the Bottle page.' : ''));
     else if (s.sensor_busy) notes.push(s.measuring ? 'The bottle hasn’t given a clear reading yet, so the level shown is the earlier one. Trying again shortly.' : 'The bottle couldn’t get a clear reading, so the level shown is the earlier one. Stand it upright, wipe under the cap if it’s wet, and try again.');
   }
   if (s.bottle && s.diary.filter?.left === 0) notes.push('Time to replace the filter.');
@@ -337,6 +332,7 @@ function render() {
   if (now === 'logs') renderLogs();
   if (now === 'settings') {
     set('set-id', s.bottle);
+    document.querySelectorAll('[name=notify]').forEach(r => { r.checked = (r.value === 'on') === s.notify; });
     if (!$('settings').contains(document.activeElement) && !$('settings').dirty) { $('set-name').value = s.diary.name; $('set-goal').value = s.diary.goal; }
   }
 }
@@ -361,6 +357,7 @@ document.querySelectorAll('[name=theme]').forEach(r => {
   r.checked = r.value === (localStorage.theme || 'system');
   r.onchange = () => { localStorage.theme = r.value; applyTheme(); };
 });
+document.querySelectorAll('[name=notify]').forEach(r => { r.onchange = () => send('/api/settings', {notify: r.value === 'on'}); });
 $('settings').oninput = () => { $('settings').dirty = true; set('saved', ''); };
 $('settings').onsubmit = async e => {
   e.preventDefault();
