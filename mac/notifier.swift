@@ -1,4 +1,4 @@
-// Shows one notification with the bottle icon and a water sound: notifier show <title> <text>
+// Shows one notification with the bottle icon: notifier show <title> <text>
 // macOS opens it again when a notification is clicked; then, or without arguments, it opens the dashboard.
 import AppKit
 import UserNotifications
@@ -23,7 +23,7 @@ final class Notifier: NSObject, NSApplicationDelegate, UNUserNotificationCenterD
             let content = UNMutableNotificationContent()
             content.title = args[2]
             content.body = args[3]
-            content.sound = UNNotificationSound(named: UNNotificationSoundName("water.wav"))
+            content.sound = .default
             self.center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) { error in
                 if let error { quit(1, error.localizedDescription) }
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2) { quit(0) }

@@ -11,13 +11,13 @@ stop() {
   kill $p; for _ in 1 2 3 4 5 6 7 8 9 10; do [ -z "$(pid)" ] && { echo "Stopped"; return; }; sleep 1; done
   echo "Still stopping (pid $p)"; return 1
 }
-# The small app that shows notifications with our icon and sound. Without Apple's compiler, plain ones are used.
+# The small app that shows notifications with our icon. Without Apple's compiler, plain ones are used.
 notifier() {
   [ "$(uname)" = Darwin ] && xcode-select -p >/dev/null 2>&1 || return 0
   app="data/LARP bottle.app"
   [ -d "$app" ] && [ -z "$(find mac -newer "$app/Contents/MacOS/notifier")" ] && return 0
   new=$(mktemp -d) && mkdir -p "$new/a.app/Contents/MacOS" "$new/a.app/Contents/Resources" &&
-  cp mac/Info.plist "$new/a.app/Contents/" && cp mac/icon.icns mac/water.wav "$new/a.app/Contents/Resources/" &&
+  cp mac/Info.plist "$new/a.app/Contents/" && cp mac/icon.icns "$new/a.app/Contents/Resources/" &&
   swiftc -O mac/notifier.swift -o "$new/a.app/Contents/MacOS/notifier" && xattr -cr "$new/a.app" &&
   codesign -s - "$new/a.app" 2>/dev/null && rm -rf "$app" && mv "$new/a.app" "$app" ||
     echo "Could not build the notification app; using plain notifications"

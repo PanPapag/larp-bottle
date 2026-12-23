@@ -78,8 +78,7 @@ They come only during the bottle's reminder hours (7:00 to 22:00 if those are of
 bottle synced in the last 15 minutes. Click one to open the dashboard.
 Turn them off in Settings.
 
-`./larp start` builds a small app for this, in `data/`, with the bottle icon and a water sound (from
-`mac/`). Allow **LARP bottle** when macOS asks. It needs Apple's command line tools
+`./larp start` builds a small app for this, in `data/`, with the bottle icon (from `mac/`). Allow **LARP bottle** when macOS asks. It needs Apple's command line tools
 (`xcode-select --install`); without them, notifications are silent and come from Script Editor.
 
 ### Filter

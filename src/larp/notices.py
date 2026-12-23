@@ -103,7 +103,7 @@ class Notices:
 
 
 async def show_on_mac(title: str, text: str):
-    """Through our own app, which has the icon and sound, or plainly if ./larp couldn't build it."""
+    """Through our own app, which has the icon, or plainly if ./larp couldn't build it."""
     if not shutil.which("osascript"):
         return log.warning("Notifications only work on macOS")
     with tempfile.NamedTemporaryFile() as errors:
