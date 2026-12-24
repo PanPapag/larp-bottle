@@ -43,7 +43,7 @@ input:not([type=checkbox], [type=radio]) { font: inherit; color: var(--ink); bac
 .chart { height: 190px; margin-top: 8px; } .chart svg { display: block; width: 100%; height: 100%; } .chart text { fill: var(--soft); font-size: 12px; }
 .grid { stroke: var(--line); } .goal { stroke: var(--soft); stroke-width: 1.5; stroke-dasharray: 6 4; } .bar { fill: var(--blue); } g:hover > .bar, g:focus > .bar { opacity: .75; }
 .lvl { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linejoin: round; } .wash { fill: var(--blue); opacity: .1; } .dot { fill: var(--blue); stroke: var(--page); stroke-width: 2; }
-.mini { display: flex; align-items: center; gap: 24px; } .mini > div { flex: 1; } #mini { height: 118px; } .mini:hover { background: var(--hover); }
+.mini { display: flex; align-items: center; gap: 24px; } .mini > div { flex: 1; min-width: 0; } #mini { height: 118px; } #mini-name { overflow-wrap: anywhere; } .mini:hover { background: var(--hover); }
 .tag { font-size: 12.5px; font-weight: 700; margin-top: 4px; }
 .rows { list-style: none; padding: 0; } .rows li { display: flex; align-items: center; gap: 16px; padding: 12px 0; border-top: 1px solid var(--line); } .rows li:first-child { border-top: 0; }
 .rows li > :nth-child(2) { margin-left: auto; } .rows span { overflow-wrap: anywhere; } .rows b { font-weight: 700; } .rows button, .rows .button { padding: 4px 12px; font-size: 13px; }
@@ -54,8 +54,9 @@ input:not([type=checkbox], [type=radio]) { font: inherit; color: var(--ink); bac
 #entries { max-height: 300px; overflow: auto; margin-top: 8px; } .off b { text-decoration: line-through; color: var(--soft); }
 #found { margin-top: 16px; }
 .hero { display: flex; gap: 32px; align-items: center; } .hero > div { flex: 1; min-width: 0; } .hero .sub { margin-bottom: 16px; }
-#bottle { height: 270px; flex: none; margin-left: 16px; overflow: visible; transition: transform .3s linear; }
-.slosh { transform-origin: 70px 198px; transition: transform .3s linear; } .water { fill: var(--blue); transition: y .6s ease; } .shell { fill: none; stroke: var(--shell); stroke-width: 7; } .solid { fill: var(--shell); } .glass { fill: var(--glass); }
+#bottle, #mini { flex: none; overflow: visible; transition: transform .3s linear; } #bottle { height: 270px; margin-left: 16px; }
+.slosh { transform-origin: 70px 198px; transition: transform .3s linear; } .water { fill: var(--blue); transition: y .6s ease; } .lid { transform-origin: 102px 60px; transition: transform .45s cubic-bezier(.3, 1.3, .5, 1); } .open .lid { transform: translateY(-10px) rotate(32deg); }
+.shell { fill: none; stroke: var(--shell); stroke-width: 7; } .solid { fill: var(--shell); } .glass { fill: var(--glass); }
 #refilled { margin-bottom: 16px; }
 .tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; align-content: space-around; }
 .four { grid-template-columns: repeat(4, 1fr); margin-top: 16px; } #filter-none { margin-top: 8px; }

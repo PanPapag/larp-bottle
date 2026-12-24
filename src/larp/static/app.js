@@ -58,15 +58,21 @@ function drawBottle(svg) {
   const slosh = el(inside, 'g', {class: 'slosh'});
   const water = el(slosh, 'rect', {x: -400, width: 940, height: 900, y: 330, class: 'water'});
   el(svg, 'path', {d: body, class: 'shell'});
-  el(svg, 'rect', {x: 38, y: 24, width: 64, height: 36, rx: 7, class: 'solid'});
-  el(svg, 'rect', {x: 84, y: 4, width: 14, height: 24, rx: 5, class: 'solid'});
-  el(svg, 'path', {d: 'M40 32H20v14h20', class: 'shell'});
+  const lid = el(svg, 'g', {class: 'lid'});
+  el(lid, 'rect', {x: 38, y: 24, width: 64, height: 36, rx: 7, class: 'solid'});
+  el(lid, 'rect', {x: 84, y: 4, width: 14, height: 24, rx: 5, class: 'solid'});
+  el(lid, 'path', {d: 'M40 32H20v14h20', class: 'shell'});
   return {svg, slosh, water};
 }
+// Only a live, recent reading counts as open
+const lidOpen = s => !!(s.linked && s.cap && s.now - s.cap.seen < 8 && !s.cap.closed);
+// Likewise the tilt: degrees from upright, negative to the left, or null when it isn't known
+const lean = s => { const m = s.motion; return s.linked && m && m.angle != null && s.now - m.seen < 12 ? m.angle * (m.x < 0 ? -1 : 1) : null; };
 const big = drawBottle($('bottle')), mini = drawBottle($('mini'));
-function pour(b, part, lean = 0) {  // tip the bottle; the surface stays level around the body's centre
+function pour(b, part, lean) {  // tip the bottle; the surface stays level around the body's centre
+  if (Math.abs(lean) <= 5) lean = 0;  // sensor wobble
   const rad = lean * Math.PI / 180, squash = Math.min(1, Math.abs(Math.cos(rad)) + .45 * Math.abs(Math.sin(rad)));
-  if (b === big) b.svg.style.transform = `rotate(${lean}deg) scale(${1 - .45 * Math.abs(Math.sin(rad))})`;
+  b.svg.style.transform = `rotate(${lean}deg) scale(${1 - .45 * Math.abs(Math.sin(rad))})`;
   b.slosh.style.transform = `rotate(${-lean}deg)`;
   b.water.style.y = `${198 + (122 - 244 * part) * squash}px`;
 }
@@ -193,7 +199,8 @@ async function renderHome() {
   set('mini-level', l?.ml != null ? `${num(l.ml)} ml` : '–');
   set('mini-sub', l?.ml != null ? `left, measured ${ago(l.ts)}` : 'No reading yet');
   set('mini-link', `${state.linked ? '● Live' : state.status === 'not_found' || state.status === 'error' ? '○ Offline' : state.synced_at ? `Synced ${ago(state.synced_at)}` : 'Connecting…'}`);
-  pour(mini, l?.ml != null ? l.ml / state.size : 0);
+  pour(mini, l?.ml != null ? l.ml / state.size : 0, lean(state));
+  $('mini').classList.toggle('open', lidOpen(state));
   if (key !== dayKey) {
     dayKey = key;
     try { const fresh = await get(`/api/day?date=${want}`); if (dayKey !== key) return; day = fresh; } catch { dayKey = null; return; }
@@ -225,8 +232,8 @@ function renderBottle() {
   set('level-sub', !l ? '' : l.blocked ? `Something was covering the sensor under the cap ${ago(l.ts)}. Wipe it dry and measure again.`
     : l.ml == null ? `No water surface found ${ago(l.ts)}. It may be empty or tilted.` : `of ${s.size} ml, measured ${ago(l.ts)}${l.checking ? '. Possible refill, waiting for a second reading.' : l.unclear ? '. A later reading was unclear, and looks like a refill.' : ''}`);
   $('refilled').hidden = !(l?.obstructed || l?.unclear);
-  const m = s.motion, tilting = s.linked && m && m.angle != null && s.now - m.seen < 12;
-  pour(big, pct, tilting && m.angle > 5 ? m.angle * (m.x < 0 ? -1 : 1) : 0);
+  const m = s.motion, tilting = lean(s) != null;
+  pour(big, pct, lean(s));
   set('tilt', !tilting ? 'Not known' : (m.angle < 15 ? 'Upright' : m.angle < 60 ? 'Tilted' : m.angle < 120 ? 'Lying on its side' : 'Upside down') + (m.moving ? ', moving' : ''));
   set('tilt-sub', !tilting ? (s.following ? '' : 'Go live to follow it.') : m.angle >= 15 ? `${m.angle}° from upright. Stand it upright before measuring.` : '');
 
@@ -248,7 +255,7 @@ function renderBottle() {
   set('uv', u ? ago(u.ts) : '–');
   set('uv-sub', u ? `${{standard: 'Normal', adventure: 'Adventure', maintenance: 'Quick'}[u.mode] || u.mode} cycle, ${uv.filter(v => v.ts > s.now - 86400).length} in 24 h` : 'None in 7 days');
 
-  const job = s.purifier, active = !!job && (job.phase === 'waiting' || job.phase === 'running'), open = s.linked && fresh && !c.closed;
+  const job = s.purifier, active = !!job && (job.phase === 'waiting' || job.phase === 'running'), open = lidOpen(s);
   const mode = {standard: 'Normal', adventure: 'Adventure', maintenance: 'Quick', stop: 'Stop'}[job?.mode];
   set('uv-now', !active && open ? 'Close the cap first' : !job ? '' : job.phase === 'waiting' ? (s.linked ? `${mode}: starting…` : `${mode}: looking for the bottle, up to 45 s…`)
     : job.phase === 'running' ? `${mode} running, ${Math.floor(s.now - job.started)} s` : job.mode === 'stop' ? job.message : `${mode}: ${job.message}`);
@@ -381,5 +388,5 @@ $('drink').onsubmit = async e => {
   await refresh();
   // The goal used to live in the browser; hand it to the server once.
   if (state && !state.diary.goal_set && +localStorage.goal) { const goal = +localStorage.goal; localStorage.removeItem('goal'); await send('/api/settings', {goal}); }
-  setTimeout(loop, document.hidden ? 5000 : state?.linked && page() === 'bottle' ? 400 : 2000);
+  setTimeout(loop, document.hidden ? 5000 : state?.linked && ['home', 'bottle'].includes(page()) ? 400 : 2000);
 })();
